@@ -36,6 +36,8 @@ def quality_summary(frame: pd.DataFrame) -> dict:
 
 
 def numeric_series(series: pd.Series) -> tuple[pd.Series, int]:
+    if pd.api.types.is_datetime64_any_dtype(series) or pd.api.types.is_timedelta64_dtype(series) or pd.api.types.is_bool_dtype(series):
+        return pd.Series(np.nan, index=series.index), int(series.notna().sum())
     numeric = pd.to_numeric(series, errors="coerce")
     invalid = int((series.notna() & (numeric.isna() | ~np.isfinite(numeric))).sum())
     return numeric.where(np.isfinite(numeric)), invalid

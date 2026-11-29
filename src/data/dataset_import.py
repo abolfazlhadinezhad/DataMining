@@ -84,7 +84,8 @@ def parse_csv(content: bytes, *, encoding: str = "utf-8-sig", delimiter: str = "
             numeric = pd.to_numeric(frame[column], errors="coerce")
             values = frame[column].dropna()
             has_leading_zero = values.astype(str).str.fullmatch(r"[+-]?0\d+").any()
-            if not values.empty and numeric.notna().sum() == len(values) and not has_leading_zero:
+            has_long_integer = values.astype(str).str.fullmatch(r"[+-]?\d{16,}").any()
+            if not values.empty and numeric.notna().sum() == len(values) and not has_leading_zero and not has_long_integer:
                 frame[column] = numeric
         return validate_shape(frame)
     except (csv.Error, pd.errors.ParserError, pd.errors.EmptyDataError) as exc:
@@ -101,7 +102,7 @@ def open_xlsx(content: bytes):
             if "xl/workbook.xml" not in names or "[Content_Types].xml" not in names or any(name.lower().endswith("vbaproject.bin") for name in names):
                 raise DatasetImportError("فایل باید یک دفترکار XLSX معتبر و بدون ماکرو باشد.")
         return load_workbook(io.BytesIO(content), read_only=True, data_only=False, keep_links=False)
-    except (BadZipFile, InvalidFileException, KeyError, ValueError, OSError, ParseError) as exc:
+    except (BadZipFile, InvalidFileException, KeyError, ValueError, OSError, ParseError, TypeError, RuntimeError, EOFError) as exc:
         if isinstance(exc, DatasetImportError):
             raise
         raise DatasetImportError("فایل XLSX قابل خواندن نیست؛ فایل سالم و بدون رمز عبور انتخاب کنید.") from exc

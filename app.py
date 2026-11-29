@@ -2,48 +2,7 @@
 
 import streamlit as st
 
-
-def configure_page() -> None:
-    """Set the page identity and apply RTL styling to application content."""
-    st.set_page_config(
-        page_title="Blood Pressure Data Mining",
-        page_icon="🩺",
-        layout="centered",
-        initial_sidebar_state="auto",
-    )
-    # Streamlit has no global RTL setting. Keep overrides scoped to app content.
-    st.html(
-        """
-        <style>
-            [data-testid="stMainBlockContainer"],
-            [data-testid="stSidebarUserContent"] {
-                direction: rtl;
-                text-align: right;
-            }
-
-            [data-testid="stMainBlockContainer"] :is(h1, h2, h3, p),
-            [data-testid="stSidebarUserContent"] :is(h1, h2, h3, p) {
-                text-align: right;
-            }
-
-            [data-testid="stPageLink"] a {
-                direction: rtl;
-                justify-content: flex-start;
-            }
-        </style>
-        """
-    )
-
-
-def render_sidebar() -> None:
-    """Render navigation for the currently available home page."""
-    with st.sidebar:
-        st.header("پژوهش فشار خون")
-        st.caption("سامانهٔ داده‌کاوی برای پژوهش دانشگاهی")
-        st.divider()
-        st.page_link("app.py", label="خانه")
-        st.divider()
-        st.caption("فاز ۱ از ۱۰ · راه‌اندازی اولیه")
+from src.ui import configure_page, render_sidebar
 
 
 def render_home() -> None:

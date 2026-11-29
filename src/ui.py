@@ -1,0 +1,41 @@
+"""Shared Persian page styling and sidebar navigation."""
+
+import streamlit as st
+
+
+def configure_page(title: str = "Blood Pressure Data Mining") -> None:
+    st.set_page_config(page_title=title, page_icon="🩺", layout="centered", initial_sidebar_state="auto")
+    st.html(
+        """
+        <style>
+            [data-testid="stMainBlockContainer"],
+            [data-testid="stSidebarUserContent"] {
+                direction: rtl;
+                text-align: right;
+            }
+            [data-testid="stMainBlockContainer"] :is(h1, h2, h3, p, label),
+            [data-testid="stSidebarUserContent"] :is(h1, h2, h3, p) {
+                text-align: right;
+            }
+            [data-testid="stPageLink"] a {
+                direction: rtl;
+                justify-content: flex-start;
+            }
+            [data-testid="stCode"] {
+                direction: ltr;
+                text-align: left;
+            }
+        </style>
+        """
+    )
+
+
+def render_sidebar() -> None:
+    with st.sidebar:
+        st.header("پژوهش فشار خون")
+        st.caption("سامانهٔ داده‌کاوی برای پژوهش دانشگاهی")
+        st.divider()
+        st.page_link("app.py", label="خانه")
+        st.page_link("pages/1_Dataset_Management.py", label="ورود و دریافت داده‌ها")
+        st.divider()
+        st.caption("فاز ۳ از ۲۰ · ورود و پیش‌نمایش داده‌ها")

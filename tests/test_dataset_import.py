@@ -54,6 +54,11 @@ class ParsingTests(unittest.TestCase):
                 frame = parse_upload("test.csv", text.encode(encoding), encoding=encoding)
                 self.assertEqual(frame.gender.iloc[0], "زن")
 
+    def test_long_numeric_identifiers_do_not_lose_precision(self):
+        identifier = "1234567890123456789012345"
+        frame = parse_upload("test.csv", f"id,sbp,dbp\n{identifier},120,80".encode())
+        self.assertEqual(frame.id.iloc[0], identifier)
+
     def test_encoding_error_is_useful_and_not_a_silent_fallback(self):
         with self.assertRaisesRegex(DatasetImportError, "کدگذاری"):
             parse_upload("test.csv", b"sbp,dbp\n\xff,80")
@@ -183,6 +188,12 @@ class DetectionAndValidationTests(unittest.TestCase):
             frame = pd.DataFrame({"sbp": values, "dbp": [80., 90.]})
             self.assertFalse(validate_mapping(frame, {"systolic_bp": "sbp", "diastolic_bp": "dbp"}).valid)
         self.assertFalse(validate_mapping(pd.DataFrame(columns=["sbp", "dbp"]), {"systolic_bp": "sbp", "diastolic_bp": "dbp"}).valid)
+
+    def test_excel_dates_are_not_accepted_as_numeric_pressure(self):
+        frame = pd.DataFrame({"sbp": pd.to_datetime(["2026-01-01"]), "dbp": [80.]})
+        result = validate_mapping(frame, {"systolic_bp": "sbp", "diastolic_bp": "dbp"})
+        self.assertFalse(result.valid)
+        self.assertEqual(result.conversions["systolic_bp"], 1)
 
     def test_canonical_order_optional_fields_and_missingness(self):
         frame = synthetic_frame()
