@@ -116,7 +116,8 @@ streamlit run app.py --server.headless=true --server.address=127.0.0.1
 
 The theme uses system fonts with Persian glyph support and does not download
 third-party fonts. Application content and sidebar content use scoped CSS for
-RTL direction and right alignment. Streamlit's built-in browser controls and
+RTL direction and right alignment. The sidebar uses Streamlit's automatic
+initial state so it can start collapsed on narrow screens. Streamlit's built-in browser controls and
 system dialogs can still use English or left-to-right layout. RTL CSS relies
 on Streamlit DOM attributes and should be rechecked when upgrading Streamlit.
 
@@ -149,6 +150,31 @@ python -m compileall -q app.py src
 Then launch the application and check the Persian home page, sidebar home link,
 research notice, right alignment, and narrow-screen layout. `tests/` is reserved
 for future test cases; Phase 1 verification uses smoke checks and a browser.
+
+### Phase 1 verification record
+
+Executed on Windows on November 29, 2026, with Python 3.13.13, Streamlit 1.67.0,
+Pandas 3.1.1, and NumPy 2.5.5:
+
+- Installed `requirements.txt` in the project's `.venv/` successfully.
+- `python -m pip check`: no broken requirements.
+- `python -m compileall -q app.py src`: successful.
+- Imported the app, `src`, Streamlit, Pandas, and NumPy successfully.
+- Executed a temporary Streamlit `AppTest` smoke check: home page rendering,
+  Persian headings, research notice, home link, and rerun passed without app
+  exceptions.
+- Started the real server using `streamlit run app.py` with headless/local
+  address options; `/` and `/_stcore/health` returned HTTP 200, with health `ok`.
+- Executed a temporary Playwright check in Microsoft Edge 158.0.4370.45 at
+  1440 x 1050 and 390 x 844: page title, Persian content, research notice, working
+  home link, RTL direction, and right alignment passed. The mobile sidebar
+  started collapsed, no horizontal overflow occurred, and no JavaScript page
+  errors were reported. Desktop and mobile screenshots were also inspected.
+- Checked Git whitespace and confirmed dataset and credential paths are ignored.
+
+Browser automation was installed in a separate temporary environment; it is not
+an application dependency. These checks cover the installed versions on Windows.
+Python 3.11 and Linux/WSL execution have not been separately verified.
 
 ## References
 
