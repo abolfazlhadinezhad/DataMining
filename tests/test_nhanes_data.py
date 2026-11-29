@@ -230,7 +230,7 @@ class MergeAndFeatureTests(unittest.TestCase):
 
     def test_questionnaire_yes_no_unknown_missing(self):
         actual = recode_questionnaire(pd.Series([1., 2., 7., 9., np.nan]))
-        assert_series_equal(actual, pd.Series([1., 0., np.nan, np.nan, np.nan]))
+        assert_series_equal(actual, pd.Series([1., 2., np.nan, np.nan, np.nan]))
         with self.assertRaises(NhanesDataError):
             recode_questionnaire(pd.Series([3.]))
 

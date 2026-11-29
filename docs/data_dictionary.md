@@ -116,8 +116,8 @@ features creates a diagnosis.
 | taking_bp_medication | BPQ150 | Participant reports current prescribed blood pressure medication |
 | high_cholesterol_self_reported | BPQ080 | Participant reports being told about high cholesterol |
 
-Derived indicators use **1.0=Yes, 0.0=No, NaN=refused/unknown/missing**. Only an
-explicit original code 2 becomes 0. Codes 7, 9, skipped answers, absent matches,
+Derived indicators retain **1.0=Yes, 2.0=No, NaN=refused/unknown/missing**. Only an
+explicit original code 2 represents No. Codes 7, 9, skipped answers, absent matches,
 and SAS missing responses become NaN. Original codes are retained so these
 missingness reasons can still be investigated. Unexpected nonmissing codes stop
 the build rather than being silently interpreted.

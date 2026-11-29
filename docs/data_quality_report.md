@@ -1,6 +1,6 @@
 # NHANES data quality report
 
-Generated at 2026-11-29T15:46:20+00:00 from the four actual CDC August 2021–August 2023 XPT files.
+Generated at 2026-11-29T15:49:11+00:00 from the four actual CDC August 2021–August 2023 XPT files.
 
 **All summaries below are unweighted sample descriptions, not nationally representative estimates. Population analyses require examination weights and design-aware methods using WTMEC2YR, SDMVSTRA, and SDMVPSU. No diagnosis or risk classification is produced.**
 
@@ -191,10 +191,10 @@ Missingness includes structural skips, ineligibility, nonresponse, and absent so
 | mean_arterial_pressure | float64 | 5857 | 207 | 3.4136 | 51.3333 | 155.8889 | 90.7948 | 11.9829 | 82.7778 | 89.6667 | 97.4444 |
 | bp_readings_count | int64 | 6064 | 0 | 0 | 0 | 3 | 2.8961 | 0.5422 | 3 | 3 | 3 |
 | pulse_readings_count | int64 | 6064 | 0 | 0 | 0 | 3 | 2.8961 | 0.5422 | 3 | 3 | 3 |
-| hypertension_self_reported | float64 | 6060 | 4 | 0.066 | 0 | 1 | 0.3817 | 0.4858 | 0 | 0 | 1 |
-| hypertension_told_twice | float64 | 2293 | 3771 | 62.1867 | 0 | 1 | 0.8535 | 0.3537 | 1 | 1 | 1 |
-| taking_bp_medication | float64 | 2310 | 3754 | 61.9063 | 0 | 1 | 0.8325 | 0.3735 | 1 | 1 | 1 |
-| high_cholesterol_self_reported | float64 | 6029 | 35 | 0.5772 | 0 | 1 | 0.4155 | 0.4928 | 0 | 0 | 1 |
+| hypertension_self_reported | float64 | 6060 | 4 | 0.066 | 1 | 2 | 1.6183 | 0.4858 | 1 | 2 | 2 |
+| hypertension_told_twice | float64 | 2293 | 3771 | 62.1867 | 1 | 2 | 1.1465 | 0.3537 | 1 | 1 | 1 |
+| taking_bp_medication | float64 | 2310 | 3754 | 61.9063 | 1 | 2 | 1.1675 | 0.3735 | 1 | 1 | 1 |
+| high_cholesterol_self_reported | float64 | 6029 | 35 | 0.5772 | 1 | 2 | 1.5845 | 0.4928 | 1 | 2 | 2 |
 
 ### Missingness and summaries within each original source
 
@@ -299,7 +299,7 @@ Run `python scripts/download_nhanes.py` then `python scripts/build_nhanes_datase
 | Generated file | Rows | Columns | SHA-256 |
 | --- | --- | --- | --- |
 | nhanes_merged.csv | 7801 | 64 | e30ea09ee0bbc3ed0055dfdd3c696432ced3ae8b3ad69974e777013061aa5d0d |
-| nhanes_adults.csv | 6064 | 38 | 5b6fe74b453cbcf0e14ce100b1224c775c6aae0a701826aaeded6ad6e07c9cb9 |
+| nhanes_adults.csv | 6064 | 38 | 49baf748aa6b76a841fb00522c843e9a2655a1ee1ffde083371c0f25b73ebadc |
 
 ## Limitations
 

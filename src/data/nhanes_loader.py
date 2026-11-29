@@ -246,11 +246,11 @@ def valid_readings(frame: pd.DataFrame, prefix: str) -> pd.DataFrame:
 
 
 def recode_questionnaire(series: pd.Series) -> pd.Series:
-    """Research indicators: Yes=1, No=0, refused/unknown/missing=NaN."""
+    """Keep CDC Yes=1/No=2; replace refused/unknown/missing with NaN."""
     unexpected = series.dropna()[~series.dropna().isin([1, 2, 7, 9])]
     if not unexpected.empty:
         raise NhanesDataError(f"Unexpected questionnaire codes: {sorted(unexpected.unique())}")
-    return series.map({1: 1.0, 2: 0.0, 7: np.nan, 9: np.nan}).astype(float)
+    return series.map({1: 1.0, 2: 2.0, 7: np.nan, 9: np.nan}).astype(float)
 
 
 def add_derived_features(frame: pd.DataFrame) -> pd.DataFrame:
