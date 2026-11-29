@@ -25,7 +25,7 @@ def render_nhanes_import() -> None:
                     if current is None or current["token"] != token:
                         with st.spinner("در حال خواندن دادهٔ آماده…"):
                             frame = load_prepared_adults(path)
-                            set_dataset(st.session_state, frame, name=path.name, source="CDC NHANES · اوت ۲۰۲۱ تا اوت ۲۰۲۳ · بزرگسالان ۲۰ سال و بیشتر", token=token)
+                            set_dataset(st.session_state, frame, name=path.name, source="CDC NHANES · اوت ۲۰۲۱ تا اوت ۲۰۲۳ · بزرگسالان ۲۰ سال و بیشتر", token=token, source_type="builtin_nhanes", original_filename=path.name)
                     st.success("دادهٔ آمادهٔ NHANES بارگذاری شد.")
                 except (NhanesDataError, OSError):
                     st.error("فایل آمادهٔ NHANES معتبر یا قابل خواندن نیست؛ آن را با اسکریپت‌های فاز ۲ بازسازی کنید.")
@@ -38,7 +38,7 @@ def render_nhanes_import() -> None:
 def render_custom_import() -> None:
     with st.container(border=True):
         st.subheader("۲. ورود مجموعه‌دادهٔ شخصی")
-        st.caption("CSV یا XLSX · حداکثر ۲۰ مگابایت · داده‌ها فقط در نشست فعلی نگهداری می‌شوند.")
+        st.caption("CSV یا XLSX · حداکثر ۲۰ مگابایت · نگهداری در نشست؛ ذخیرهٔ دائمی فقط با انتخاب صریح شما انجام می‌شود.")
         epoch = st.session_state.get("dataset_epoch", 0)
         uploaded = st.file_uploader("انتخاب فایل داده", type=["csv", "xlsx"], key=f"dataset_upload_{epoch}")
         if uploaded is not None:
@@ -67,7 +67,7 @@ def render_custom_import() -> None:
                         with st.spinner("در حال خواندن و بررسی فایل…"):
                             frame = parse_upload(uploaded.name, content, sheet_name=sheet, encoding=encoding, delimiter=delimiter)
                             name = f"{uploaded.name} · {sheet}" if sheet else uploaded.name
-                            set_dataset(st.session_state, frame, name=name, source="فایل کاربر · ذخیرهٔ موقت در نشست", token=token)
+                            set_dataset(st.session_state, frame, name=name, source="فایل کاربر · ذخیرهٔ موقت در نشست", token=token, original_bytes=content, original_filename=uploaded.name, import_options={"sheet_name": sheet, "encoding": encoding, "delimiter": delimiter})
                     st.success("فایل خوانده شد؛ نگاشت ستون‌ها را بازبینی و تأیید کنید.")
             except DatasetImportError as exc:
                 st.error(str(exc))
@@ -131,6 +131,8 @@ def render_mapping(current: dict) -> None:
         ]), hide_index=True, width="stretch")
         st.caption("۲۰ ردیف نخست · ستون‌های اختیاریِ نگاشت‌نشده نمایش داده نمی‌شوند. دادهٔ اصلی جداگانه حفظ شده است.")
         st.dataframe(current["canonical"].head(20), hide_index=True, width="stretch")
+        from .library_page import render_save_option
+        render_save_option(current)
 
 
 def render_dataset_page() -> None:

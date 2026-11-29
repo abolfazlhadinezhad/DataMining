@@ -1,6 +1,7 @@
 """Executed Streamlit checks for the preserved home page and import page."""
 
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -19,12 +20,19 @@ def management_page() -> AppTest:
 
 
 class AppTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.environment = patch.dict("os.environ", {"BP_DATA_HOME": self.directory.name})
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+
     def test_phase_one_home_and_both_sidebar_links(self):
         page = AppTest.from_file(str(PROJECT_ROOT / "app.py"), default_timeout=30).run()
         self.assertFalse(page.exception)
         self.assertEqual(page.title[0].value, "داده‌کاوی فشار خون")
         self.assertIn("صرفاً برای استفادهٔ پژوهشی", page.warning[0].value)
-        self.assertEqual([element.proto.label for element in page.get("page_link")], ["خانه", "ورود و دریافت داده‌ها"])
+        self.assertEqual([element.proto.label for element in page.get("page_link")], ["خانه", "ورود و دریافت داده‌ها", "کتابخانه دیتاست‌ها"])
 
     def test_import_page_starts_without_loading_or_downloading_data(self):
         with patch("src.dataset_page.load_prepared_adults") as loader:

@@ -72,16 +72,20 @@ class DatasetCatalogService:
         if current.get("source_type") == "builtin_nhanes":
             raise StorageError("دادهٔ داخلی از صفحهٔ کتابخانه و با نام رسمی در دسترس است.")
         original, original_format, acquisition = self.source_bytes(current)
+        original_filename = (current.get("original_filename") or current["name"]).replace("\\", "/").rsplit("/", 1)[-1]
         identifier = str(uuid4())
         metadata = {
             "source": current.get("source", "uploaded"), "acquisition": acquisition,
             "import_options": current.get("import_options", {}),
             "original_columns": list(current["original"].columns),
             "original_dtypes": {column: str(dtype) for column, dtype in current["original"].dtypes.items()},
+            "input_filename": original_filename,
         }
+        if acquisition == "tabular_csv_fallback":
+            original_filename = "imported_table.csv"
         files = {f"original/source.{original_format}": original}
         return self._publish(identifier, name, description, "uploaded", original_format,
-                             Path(current.get("original_filename") or current["name"]).name,
+                             original_filename,
                              current["original"], result.canonical, mapping, metadata, files)
 
     def ensure_builtin(self) -> dict | None:
@@ -102,7 +106,7 @@ class DatasetCatalogService:
             "source_reference": "data/processed/nhanes_adults.csv",
         }
         try:
-            return self._publish(BUILTIN_ID, BUILTIN_NAME, "Official CDC public-use adult extract; survey design methods required for population estimates.",
+            return self._publish(BUILTIN_ID, BUILTIN_NAME, "دادهٔ عمومی بزرگسالان از CDC؛ برآورد جمعیتی به وزن‌دهی و روش‌های متناسب با طراحی پیمایش نیاز دارد.",
                                  "builtin_nhanes", "csv", self.nhanes_path.name, original, result.canonical, mapping, metadata, {})
         except sqlite3.IntegrityError:
             # Another connection can register the same protected built-in first.

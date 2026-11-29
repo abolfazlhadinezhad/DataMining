@@ -106,6 +106,7 @@ class LibraryServiceTests(unittest.TestCase):
         metadata = json.loads(record["metadata_json"])
         self.assertEqual(metadata["acquisition"], "tabular_csv_fallback")
         self.assertEqual(record["original_format"], "csv")
+        self.assertEqual(self.catalog.export(record["id"], original=True)[1], "imported_table.csv")
         assert_frame_equal(current["original"], before)
 
     def test_xlsx_original_format_and_bytes_preserved(self):
@@ -234,6 +235,20 @@ class LibraryServiceTests(unittest.TestCase):
         self.assertEqual(self.catalog.repository.get(record["id"])["status"], "deleting")
         with self.assertRaises(StorageError):
             self.catalog.load(record["id"])
+        self.catalog.delete(record["id"], confirmed=True)
+        self.assertIsNone(self.catalog.repository.get(record["id"]))
+
+    def test_partial_file_removal_retains_record_and_allows_retry(self):
+        record = self.save()
+        path = self.catalog.storage.managed_file(record["id"], "canonical.csv")
+        def partially_remove(*args, **kwargs):
+            path.unlink()
+            raise PermissionError("Synthetic interruption after one file was removed")
+        with patch.object(self.catalog.storage, "remove_directory", side_effect=partially_remove):
+            with self.assertRaises(StorageError):
+                self.catalog.delete(record["id"], confirmed=True)
+        self.assertFalse(path.exists())
+        self.assertEqual(self.catalog.repository.get(record["id"])["status"], "deleting")
         self.catalog.delete(record["id"], confirmed=True)
         self.assertIsNone(self.catalog.repository.get(record["id"]))
 
@@ -375,7 +390,7 @@ class LibraryPageTests(unittest.TestCase):
     def test_library_selection_activation_and_confirmed_deletion(self):
         record = self.catalog.save(synthetic_current(), "Software test")
         page = self.page()
-        page.selectbox(key="library_selected").select(record["id"]).run()
+        next(box for box in page.selectbox if box.key.startswith("library_selected_")).select(record["id"]).run()
         self.assertFalse(page.exception)
         page.button(key=f"library_activate_{record['id']}").click().run()
         self.assertEqual(page.session_state["active_dataset_id"], record["id"])
@@ -385,6 +400,32 @@ class LibraryPageTests(unittest.TestCase):
         page.button(key=f"library_delete_{record['id']}").click().run()
         self.assertIsNone(self.catalog.repository.get(record["id"]))
         self.assertFalse(page.exception)
+
+    def test_rename_preserves_selected_uuid_and_exports_after_widget_labels_change(self):
+        record = self.catalog.save(synthetic_current(), "Before rename")
+        page = self.page()
+        next(box for box in page.selectbox if box.key.startswith("library_selected_")).select(record["id"]).run()
+        old_key = next(box.key for box in page.selectbox if box.key.startswith("library_selected_"))
+        page.text_input[1].set_value("After rename")
+        next(button for button in page.button if button.key.startswith("FormSubmitter:library_edit_")).click().run()
+        self.assertFalse(page.exception)
+        new_selector = next(box for box in page.selectbox if box.key.startswith("library_selected_"))
+        self.assertNotEqual(new_selector.key, old_key)
+        self.assertEqual(new_selector.value, record["id"])
+        page.button(key=f"library_prepare_export_{record['id']}").click().run()
+        self.assertFalse(page.exception)
+        self.assertEqual(len(page.get("download_button")), 2)
+
+    def test_renaming_to_duplicate_name_keeps_warning_visible(self):
+        first = self.catalog.save(synthetic_current(), "First")
+        self.catalog.save(synthetic_current(), "Existing name")
+        page = self.page()
+        next(box for box in page.selectbox if box.key.startswith("library_selected_")).select(first["id"]).run()
+        page.text_input[1].set_value("Existing name")
+        next(button for button in page.button if button.key.startswith("FormSubmitter:library_edit_")).click().run()
+        self.assertFalse(page.exception)
+        self.assertTrue(any("نام مشابه" in warning.value for warning in page.warning))
+        self.assertEqual(len(self.catalog.repository.list()), 2)
 
 
 if __name__ == "__main__":

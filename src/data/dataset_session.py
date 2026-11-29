@@ -3,7 +3,7 @@
 from .schema import detect_columns
 
 
-def set_dataset(state, frame, *, name: str, source: str, token: str) -> bool:
+def set_dataset(state, frame, *, name: str, source: str, token: str, original_bytes: bytes | None = None, original_filename: str | None = None, import_options: dict | None = None, source_type: str = "uploaded") -> bool:
     current = state.get("dataset_current")
     if current is not None and current["token"] == token:
         return False
@@ -16,6 +16,8 @@ def set_dataset(state, frame, *, name: str, source: str, token: str) -> bool:
         "token": token, "suggestions": suggestions,
         "mapping": {field: suggestion["selection"] for field, suggestion in suggestions.items()},
         "canonical": None, "confirmed_mapping": None,
+        "original_bytes": original_bytes, "original_filename": original_filename,
+        "import_options": import_options or {}, "source_type": source_type,
     }
     return True
 
@@ -33,3 +35,4 @@ def update_mapping(current: dict, mapping: dict) -> None:
         current["mapping"] = mapping.copy()
         current["canonical"] = None
         current["confirmed_mapping"] = None
+        current.pop("saved_library_id", None)
