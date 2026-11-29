@@ -245,6 +245,12 @@ def valid_readings(frame: pd.DataFrame, prefix: str) -> pd.DataFrame:
     return readings.where(np.isfinite(readings) & (readings > 0))
 
 
+def average_readings(frame: pd.DataFrame, prefix: str) -> pd.Series:
+    """Shared Phase 2 rule: a mean requires at least two valid readings."""
+    readings = valid_readings(frame, prefix)
+    return readings.mean(axis=1).where(readings.count(axis=1) >= 2)
+
+
 def recode_questionnaire(series: pd.Series) -> pd.Series:
     """Keep CDC Yes=1/No=2; replace refused/unknown/missing with NaN."""
     unexpected = series.dropna()[~series.dropna().isin([1, 2, 7, 9])]
@@ -256,8 +262,8 @@ def recode_questionnaire(series: pd.Series) -> pd.Series:
 def add_derived_features(frame: pd.DataFrame) -> pd.DataFrame:
     result = frame.copy()
     groups = {name: valid_readings(frame, prefix) for name, prefix in (("systolic", "BPXOSY"), ("diastolic", "BPXODI"), ("pulse", "BPXOPLS"))}
-    for name, readings in groups.items():
-        result[f"avg_{name}"] = readings.mean(axis=1).where(readings.count(axis=1) >= 2)
+    for name, prefix in (("systolic", "BPXOSY"), ("diastolic", "BPXODI"), ("pulse", "BPXOPLS")):
+        result[f"avg_{name}"] = average_readings(frame, prefix)
     result["pulse_pressure"] = result["avg_systolic"] - result["avg_diastolic"]
     result["mean_arterial_pressure"] = (result["avg_systolic"] + 2 * result["avg_diastolic"]) / 3
     # A BP reading is a complete same-occasion systolic/diastolic pair.
@@ -271,3 +277,18 @@ def add_derived_features(frame: pd.DataFrame) -> pd.DataFrame:
 def select_adults(frame: pd.DataFrame) -> pd.DataFrame:
     """Use screening age >=20; do not drop adults with missing measurements."""
     return frame.loc[frame["RIDAGEYR"].ge(20)].copy()
+
+
+def load_prepared_adults(path: Path | None = None) -> pd.DataFrame:
+    """Read the local prepared extract, without network access or rebuilding."""
+    path = path or PROJECT_ROOT / "data" / "processed" / "nhanes_adults.csv"
+    try:
+        frame = pd.read_csv(path)
+    except (OSError, ValueError) as exc:
+        raise NhanesDataError("فایل آمادهٔ NHANES قابل خواندن نیست؛ مسیر و اجرای اسکریپت‌های فاز ۲ را بررسی کنید.") from exc
+    for source in SOURCE_COLUMNS:
+        select_variables(frame, source)
+    if frame.empty or not frame.RIDAGEYR.ge(20).all() or set(DERIVED_COLUMNS) - set(frame):
+        raise NhanesDataError("ساختار فایل آمادهٔ بزرگسالان NHANES معتبر نیست؛ فایل را با اسکریپت فاز ۲ بازسازی کنید.")
+    validate_seqn(frame, "nhanes_adults.csv")
+    return frame
