@@ -2,8 +2,8 @@
 
 A lightweight, web-based application for academic research on blood pressure
 datasets. The application is being developed incrementally across twenty phases.
-**Phases 1 and 2 are implemented: project initialization and reproducible
-acquisition/preparation of official CDC NHANES data.**
+**Phases 1–3 are implemented: project initialization, official CDC NHANES
+preparation, and session-based dataset import, schema review, and preview.**
 
 The initial application provides a Persian home page, a sidebar with home
 navigation, a consistent light theme, and a research-use-only notice. The browser
@@ -19,12 +19,14 @@ used for diagnosis, treatment, or clinical decisions.**
 - Python 3.11 or newer
 - Streamlit for the web interface
 - Pandas and NumPy for XPT reading, dataset integration, and feature preparation
+- openpyxl for in-memory XLSX worksheet reading
 - Git for version control
 
-Pandas and NumPy are used by the offline preparation scripts; the Phase 1 home
-page is unchanged and does not load participant records. No machine learning
-library, database, or additional application dependency is required. Preparation
-downloads public-use data directly from the official CDC website.
+The Phase 1 home content is preserved. The new Persian dataset management page
+imports local prepared NHANES data or custom CSV/XLSX files in session memory.
+No machine learning library or database is required. Preparation scripts
+download public-use data directly from the official CDC website; opening the
+web page does not download datasets.
 
 ## Directory structure
 
@@ -32,11 +34,18 @@ downloads public-use data directly from the official CDC website.
 blood-pressure-data-mining/
 |-- app.py
 |-- pages/
-|   `-- .gitkeep
+|   |-- .gitkeep
+|   `-- 1_Dataset_Management.py
 |-- src/
 |   |-- __init__.py
+|   |-- ui.py
+|   |-- dataset_page.py
 |   `-- data/
 |       |-- __init__.py
+|       |-- schema.py
+|       |-- dataset_import.py
+|       |-- dataset_validation.py
+|       |-- dataset_session.py
 |       |-- nhanes_loader.py
 |       `-- nhanes_report.py
 |-- data/
@@ -56,9 +65,14 @@ blood-pressure-data-mining/
 |-- docs/
 |   |-- dataset_provenance.md
 |   |-- data_dictionary.md
-|   `-- data_quality_report.md
+|   |-- data_quality_report.md
+|   |-- dataset_import_guide.md
+|   `-- screenshots/
+|       `-- phase3-*.png
 |-- tests/
 |   |-- .gitkeep
+|   |-- test_app.py
+|   |-- test_dataset_import.py
 |   `-- test_nhanes_data.py
 |-- .streamlit/
 |   `-- config.toml
@@ -67,8 +81,8 @@ blood-pressure-data-mining/
 `-- README.md
 ```
 
-`app.py` is the application entry point and home page. `pages/` is reserved for
-future Streamlit pages, `src/` for shared Python modules, and `tests/` for
+`app.py` is the application entry point and home page. `pages/` contains the
+dataset management page, `src/` holds shared Python modules, and `tests/` holds
 automated tests. `.gitkeep` files preserve directories in Git. The local
 `.venv/` environment is created during installation and is not tracked.
 
@@ -178,6 +192,43 @@ and design-aware methods using WTMEC2YR, SDMVSTRA, and SDMVPSU.**
 - [Generated quality report with every variable's missingness and summaries](docs/data_quality_report.md)
 - [Recorded official source URLs, timestamps, and SHA-256 checksums](data/metadata/source_manifest.json)
 
+## Phase 3: dataset import and preview
+
+Run `python -m pip install -r requirements.txt` to install the XLSX reader, then
+start `streamlit run app.py` and choose **ورود و دریافت داده‌ها** in the sidebar.
+The app requires Streamlit 1.50+ for the current interactive table sizing API.
+
+- Load the local Phase 2 adult CSV on demand, or upload CSV/XLSX. If the prepared
+  CSV is missing, the page displays the Phase 2 preparation commands.
+- Select CSV encoding/delimiter or an Excel worksheet, then explicitly read the
+  file. Invalid formats, malformed rows, empty tables, and duplicate/blank
+  column names produce Persian error messages.
+- Inspect the original first 20 rows, all column names/types, missingness,
+  duplicate rows, and numeric/category column counts.
+- Review all 12 automatic field suggestions and change mappings manually.
+  Ambiguous aliases remain unselected. Required usable systolic/diastolic fields
+  and mapping conflicts are checked before confirmation.
+- Confirm to create a separate canonical preview in session memory. Individual
+  NHANES reading groups reuse the Phase 2 mean with at least two valid readings.
+  Missing values and all original columns/rows remain available.
+- Download the header-only CSV template or clear the current session dataset.
+
+Uploads are limited to 20 MiB, 100,000 rows, 200 columns, and 2,000,000 cells.
+The application does not save uploaded data permanently or overwrite NHANES
+files. Data are isolated in the current Streamlit session and are not placed in
+a shared cache. A restart, session expiration, or browser reload can lose them.
+Unknown questionnaire responses never become No; custom questionnaire encodings
+remain the researcher's responsibility.
+
+Full instructions, aliases, units, limits, validation rules, and a CSV header
+example: [dataset import guide](docs/dataset_import_guide.md).
+
+Screenshots contain interface controls and aggregate information only:
+[desktop import](docs/screenshots/phase3-desktop.png),
+[desktop mapping](docs/screenshots/phase3-mapping.png),
+[mobile import](docs/screenshots/phase3-mobile.png), and
+[mobile mapping](docs/screenshots/phase3-mobile-mapping.png).
+
 ## Future expansion (not implemented)
 
 Later phases may add dataset management, data preprocessing, statistical
@@ -185,9 +236,9 @@ analysis, correlation analysis, clustering, association rule mining, machine
 learning, and report generation. Add pages to `pages/` and put reusable logic in
 `src/` when those phases are explicitly requested. There are no placeholder
 module implementations, inactive action buttons, example patients, or invented
-statistics in the interface. Phase 2 adds offline preparation only. No upload
-interface, new Streamlit page, dashboard, correlation analysis, clustering,
-association rules, machine learning, or PDF report is implemented.
+statistics in the interface. No permanent dataset catalog, database, imputation,
+scaling, statistical dashboard, correlation analysis, clustering, association
+rules, machine learning, or PDF report is implemented.
 
 ## Data and credentials
 
@@ -205,7 +256,7 @@ After installation, check dependency compatibility and Python syntax:
 
 ```bash
 python -m pip check
-python -m compileall -q app.py src scripts tests
+python -m compileall -q app.py pages src scripts tests
 python -m unittest discover -s tests -v
 ```
 
@@ -215,6 +266,42 @@ explicitly synthetic fixtures only inside temporary test directories. The real
 CDC integration check runs when all four downloaded files exist; otherwise it
 is explicitly reported as skipped. It checks source hashes, XPT loading, selected
 variables, joins, and preservation of original source values.
+
+### Phase 3 verification record
+
+Executed on November 29, 2026, with Python 3.13.13, Streamlit 1.67.0, Pandas
+3.1.1, NumPy 2.5.5, and openpyxl 3.1.5 on Windows:
+
+- Entire automated suite: **68 tests passed, no skips**, including all 25 Phase 2
+  tests, the preserved Phase 1 home checks, and new import/schema/session tests.
+- CSV/XLSX tests cover parsing, worksheet selection, encodings, malformed and
+  empty files, duplicate headers, formulas, long textual IDs, size limits,
+  detection, ambiguity, numeric compatibility, missingness, duplicates, manual
+  conflicts, shared NHANES averages, and canonical generation.
+- Actual prepared NHANES loading produced 6,064 rows and 38 original columns;
+  all 12 canonical fields were detected. The canonical view retains 6,064 rows,
+  with 207 missing systolic/diastolic/pulse averages.
+- Streamlit AppTest verified no automatic data loading, absent-file commands,
+  load reuse, confirmation, conflict errors, invalidation on changed mappings,
+  navigation persistence, and clear behavior.
+- Headless Microsoft Edge 158.0.4370.45 verified real uploads, CSV conversion
+  warnings, ambiguous/manual mappings, XLSX Second-sheet selection, malformed CSV
+  handling without replacing the previous dataset, NHANES import, sidebar
+  navigation, confirmation, clearing, and template download.
+- Desktop 1440 x 1200 and mobile 390 x 844 screenshots were inspected. The page
+  and populated mapping controls have RTL/right alignment, the mobile sidebar
+  starts collapsed, no horizontal page overflow occurred, and the browser
+  reported no JavaScript page errors. Tables retain their own horizontal scroll.
+- Re-executing the Phase 2 real-data build produced identical CSV hashes after
+  sharing its averaging function; no preparation behavior changed.
+- Dependency compatibility and Python compilation passed.
+
+Browser automation ran in a separate temporary environment, not an application
+dependency. Checks cover the installed versions; Python 3.11 and Linux/WSL were
+not separately run. Streamlit's native uploader/table/browser controls can still
+show English. Numerical warnings are initial consistency checks, not a full
+clinical plausibility assessment. Units are reviewed manually; no automatic
+conversion or questionnaire interpretation is applied to arbitrary custom codes.
 
 ### Phase 2 verification record
 
