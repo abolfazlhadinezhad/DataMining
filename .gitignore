@@ -45,6 +45,12 @@ reports/
 *.sqlite
 *.sqlite3
 *.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
 
 # Local logs, editors, and operating systems
 *.log
