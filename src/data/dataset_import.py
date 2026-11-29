@@ -113,7 +113,10 @@ def worksheet_names(filename: str, content: bytes) -> list[str]:
         raise DatasetImportError("انتخاب برگه فقط برای XLSX امکان‌پذیر است.")
     workbook = open_xlsx(content)
     try:
-        return workbook.sheetnames
+        names = [sheet.title for sheet in workbook.worksheets]
+        if not names:
+            raise DatasetImportError("دفترکار هیچ برگهٔ دادهٔ قابل خواندنی ندارد.")
+        return names
     finally:
         workbook.close()
 
@@ -124,7 +127,7 @@ def parse_upload(filename: str, content: bytes, *, sheet_name: str | None = None
         return parse_csv(content, encoding=encoding, delimiter=delimiter)
     workbook = open_xlsx(content)
     try:
-        if sheet_name not in workbook.sheetnames:
+        if sheet_name not in [sheet.title for sheet in workbook.worksheets]:
             raise DatasetImportError("یک برگهٔ معتبر از فایل اکسل انتخاب کنید.")
         sheet = workbook[sheet_name]
         if sheet.max_column and sheet.max_column > MAX_COLUMNS:

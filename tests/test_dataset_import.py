@@ -11,6 +11,7 @@ from zipfile import ZipFile
 import numpy as np
 import pandas as pd
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
 from pandas.testing import assert_frame_equal
 
 from src.data.dataset_import import DatasetImportError, parse_upload, upload_token, worksheet_names
@@ -109,6 +110,20 @@ class ParsingTests(unittest.TestCase):
         self.assertEqual(second.systolic.iloc[0], 130)
         with self.assertRaises(DatasetImportError):
             parse_upload("test.xlsx", content, sheet_name="Missing")
+
+    def test_chart_sheets_are_not_offered_as_data_worksheets(self):
+        workbook = Workbook()
+        workbook.active.append(["sbp", "dbp"])
+        workbook.active.append([120, 80])
+        chart = BarChart()
+        chart.add_data(Reference(workbook.active, min_col=1, max_col=2, min_row=1, max_row=2), titles_from_data=True)
+        workbook.create_chartsheet("ChartOnly").add_chart(chart)
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        workbook.close()
+        self.assertEqual(worksheet_names("test.xlsx", buffer.getvalue()), ["Sheet"])
+        with self.assertRaises(DatasetImportError):
+            parse_upload("test.xlsx", buffer.getvalue(), sheet_name="ChartOnly")
 
     def test_empty_xlsx_and_duplicate_headers_are_rejected(self):
         for rows in ([], [["sbp", "dbp"]], [["sbp", "sbp"], [120, 80]], [[None, "dbp"], [120, 80]]):
