@@ -9,7 +9,7 @@ def configure_page() -> None:
         page_title="Blood Pressure Data Mining",
         page_icon="🩺",
         layout="centered",
-        initial_sidebar_state="expanded",
+        initial_sidebar_state="auto",
     )
     # Streamlit has no global RTL setting. Keep overrides scoped to app content.
     st.html(
