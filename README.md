@@ -1,8 +1,9 @@
 # Blood Pressure Data Mining
 
 A lightweight, web-based application for academic research on blood pressure
-datasets. The application is being developed incrementally in ten phases.
-**Only Phase 1 (project initialization) is implemented.**
+datasets. The application is being developed incrementally across twenty phases.
+**Phases 1 and 2 are implemented: project initialization and reproducible
+acquisition/preparation of official CDC NHANES data.**
 
 The initial application provides a Persian home page, a sidebar with home
 navigation, a consistent light theme, and a research-use-only notice. The browser
@@ -17,12 +18,13 @@ used for diagnosis, treatment, or clinical decisions.**
 
 - Python 3.11 or newer
 - Streamlit for the web interface
-- Pandas and NumPy, installed for future data processing work
+- Pandas and NumPy for XPT reading, dataset integration, and feature preparation
 - Git for version control
 
-Pandas and NumPy are not yet used by the home page. No machine learning library,
-database, or external service is required. The application does not load any
-patient records or generate analysis results in this phase.
+Pandas and NumPy are used by the offline preparation scripts; the Phase 1 home
+page is unchanged and does not load participant records. No machine learning
+library, database, or additional application dependency is required. Preparation
+downloads public-use data directly from the official CDC website.
 
 ## Directory structure
 
@@ -32,11 +34,32 @@ blood-pressure-data-mining/
 |-- pages/
 |   `-- .gitkeep
 |-- src/
-|   `-- __init__.py
+|   |-- __init__.py
+|   `-- data/
+|       |-- __init__.py
+|       |-- nhanes_loader.py
+|       `-- nhanes_report.py
 |-- data/
-|   `-- .gitkeep
+|   |-- .gitkeep
+|   |-- raw/
+|   |   |-- .gitkeep
+|   |   `-- {BPXO_L,DEMO_L,BMX_L,BPQ_L}.xpt  (local only)
+|   |-- processed/
+|   |   |-- .gitkeep
+|   |   |-- nhanes_merged.csv  (local only)
+|   |   `-- nhanes_adults.csv  (local only)
+|   `-- metadata/
+|       `-- source_manifest.json
+|-- scripts/
+|   |-- download_nhanes.py
+|   `-- build_nhanes_dataset.py
+|-- docs/
+|   |-- dataset_provenance.md
+|   |-- data_dictionary.md
+|   `-- data_quality_report.md
 |-- tests/
-|   `-- .gitkeep
+|   |-- .gitkeep
+|   `-- test_nhanes_data.py
 |-- .streamlit/
 |   `-- config.toml
 |-- requirements.txt
@@ -45,8 +68,8 @@ blood-pressure-data-mining/
 ```
 
 `app.py` is the application entry point and home page. `pages/` is reserved for
-future Streamlit pages, `src/` for shared Python modules, and `tests/` for future
-automated tests. `.gitkeep` files preserve empty directories in Git. The local
+future Streamlit pages, `src/` for shared Python modules, and `tests/` for
+automated tests. `.gitkeep` files preserve directories in Git. The local
 `.venv/` environment is created during installation and is not tracked.
 
 ## Installation on Windows (PowerShell)
@@ -121,6 +144,40 @@ initial state so it can start collapsed on narrow screens. Streamlit's built-in 
 system dialogs can still use English or left-to-right layout. RTL CSS relies
 on Streamlit DOM attributes and should be rechecked when upgrading Streamlit.
 
+## Phase 2: prepare the official research dataset
+
+From the project root, with the virtual environment active:
+
+```bash
+python scripts/download_nhanes.py
+python scripts/build_nhanes_dataset.py
+python -m unittest discover -s tests -v
+```
+
+The downloader checks and reuses valid registered sources. Use
+`python scripts/download_nhanes.py --force` only to deliberately download them
+again. Network errors never cause a synthetic fallback; manual acquisition and
+`--register-existing` are documented in the provenance guide.
+
+The actual CDC August 2021–August 2023 files contain 7,801 BPXO records, 11,933
+demographics records, 8,860 body measurement records, and 8,501 questionnaire
+records. Left joins validated on SEQN retain 7,801 participants and all 64
+original variables. The primary adult extract has **6,064 participants aged
+20+ and 38 columns**. No adult is removed merely for incomplete measurements.
+
+Seven numerical features require at least two valid readings for each mean;
+four additional indicators encode reported history/treatment without inventing
+diagnoses. Original readings and questionnaire codes remain available.
+
+**All quality-report statistics are unweighted descriptions of these sample
+records. Population-level estimates require appropriate examination weights
+and design-aware methods using WTMEC2YR, SDMVSTRA, and SDMVPSU.**
+
+- [Dataset provenance, reproducibility, and manual acquisition](docs/dataset_provenance.md)
+- [Variable meanings, units, formulas, and missing-value rules](docs/data_dictionary.md)
+- [Generated quality report with every variable's missingness and summaries](docs/data_quality_report.md)
+- [Recorded official source URLs, timestamps, and SHA-256 checksums](data/metadata/source_manifest.json)
+
 ## Future expansion (not implemented)
 
 Later phases may add dataset management, data preprocessing, statistical
@@ -128,13 +185,17 @@ analysis, correlation analysis, clustering, association rule mining, machine
 learning, and report generation. Add pages to `pages/` and put reusable logic in
 `src/` when those phases are explicitly requested. There are no placeholder
 module implementations, inactive action buttons, example patients, or invented
-statistics in Phase 1.
+statistics in the interface. Phase 2 adds offline preparation only. No upload
+interface, new Streamlit page, dashboard, correlation analysis, clustering,
+association rules, machine learning, or PDF report is implemented.
 
 ## Data and credentials
 
-Keep research datasets under `data/`; Git ignores everything in that directory
-except `.gitkeep`. Common dataset formats, local reports, environment files, and
-Streamlit secrets are also ignored. Review `git status` and staged changes before
+Keep research datasets under `data/`; raw XPT files and generated CSV extracts
+are ignored. Only directory placeholders and the explicit source manifest are
+tracked there. The documentation includes aggregate quality statistics without
+participant-level records. Common dataset formats, local reports, environment
+files, and Streamlit secrets are also ignored. Review `git status` and staged changes before
 committing: ignore rules cannot identify every possible form of sensitive data.
 Never commit credentials or personal medical information.
 
@@ -144,12 +205,39 @@ After installation, check dependency compatibility and Python syntax:
 
 ```bash
 python -m pip check
-python -m compileall -q app.py src
+python -m compileall -q app.py src scripts tests
+python -m unittest discover -s tests -v
 ```
 
 Then launch the application and check the Persian home page, sidebar home link,
-research notice, right alignment, and narrow-screen layout. `tests/` is reserved
-for future test cases; Phase 1 verification uses smoke checks and a browser.
+research notice, right alignment, and narrow-screen layout. Unit tests use
+explicitly synthetic fixtures only inside temporary test directories. The real
+CDC integration check runs when all four downloaded files exist; otherwise it
+is explicitly reported as skipped. It checks source hashes, XPT loading, selected
+variables, joins, and preservation of original source values.
+
+### Phase 2 verification record
+
+Executed on Windows on November 29, 2026, using the versions listed below:
+
+- Four official CDC XPT downloads succeeded; all SEQN identifiers were unique.
+- A second downloader run reused every file without rewriting it.
+- The full merge and adult extract were successfully built from those files.
+- `python -m unittest discover -s tests -v`: **25 tests passed, no skips**,
+  including real CDC integration and independent synthetic XPT parsing.
+- Tests cover selection, identifiers, merge integrity, measurement averages,
+  derived pressures/counts, adult filtering, questionnaire skips/unknowns,
+  blank SAS character missingness, download metadata, force/reuse behavior,
+  malformed manifests, checksums, HTTP failures, invalid payloads, and manual
+  registration. Synthetic fixtures never become research results.
+- Dependency compatibility and Python compilation passed.
+- Rebuilding produced identical SHA-256 hashes for both CSV outputs. CSV
+  round-trip, adult filtering, independently calculated real-data averages and
+  pressure formulas were checked. The unchanged Phase 1 app also passed an
+  AppTest rendering check.
+
+The generated quality report documents the actual source and output hashes,
+all merge counts, and complete missingness/statistical summaries.
 
 ### Phase 1 verification record
 
