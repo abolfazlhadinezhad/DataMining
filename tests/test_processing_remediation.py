@@ -151,6 +151,24 @@ print(json.dumps({'run':s['active_processing_run_id'],'features':{k:f[k].fillna(
         service.use_original(state)
         self.assertEqual(service.load_working(state).shape, (2, 4))
 
+    def test_m1_failed_legacy_view_cannot_rebind_cleared_session_to_foreign_default(self):
+        first = self.catalog.save(synthetic_current(), "A")
+        second = self.catalog.save(synthetic_current(), "B")
+        run_b = self.save(second["id"])
+        service, a, b = ActiveDatasetService(self.catalog), {}, {}
+        service.activate(first["id"], a)
+        service.activate(second["id"], b)
+        service.activate_processing(run_b["id"], b)
+        durable = self.catalog.repository.active_selection()
+        self.catalog.storage.managed_file(first["id"], "canonical.csv").unlink()
+        self.assertIsNone(service.load_active(a))
+        self.assertIsNone(service.load_working(a))
+        self.assertIsNone(service.get_reference(a))
+        self.assertEqual(self.catalog.repository.active_selection(), durable)
+        service.activate(second["id"], a)
+        self.assertIsNone(service.get_reference(a).processing_run_id)
+        self.assertEqual(self.catalog.repository.active_selection(), durable)
+
     def test_m1_reference_includes_and_enforces_output_sha(self):
         parent = self.catalog.save(synthetic_current(), "A")
         record = self.save(parent["id"])

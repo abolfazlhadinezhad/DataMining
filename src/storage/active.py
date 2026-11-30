@@ -28,8 +28,13 @@ class ActiveDatasetService:
 
     @staticmethod
     def clear_session(state):
+        revision = state.get("active_selection_revision", "stale-session")
         for key in ("active_dataset_id", "active_dataset", "active_dataset_checksum", "active_processing_run_id", "active_working", "active_working_token", "active_input_reference", "active_selection_revision", "active_selection_restored"):
             state.pop(key, None)
+        # Clearing an existing session is not a fresh-session restore request.
+        # Keep a tombstone so a later read cannot silently adopt another input.
+        state["active_selection_restored"] = True
+        state["active_selection_revision"] = revision
 
     def _restore(self, state):
         if state.get("active_selection_restored"):
