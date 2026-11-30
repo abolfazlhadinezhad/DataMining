@@ -1,5 +1,10 @@
 # Dataset import and preview (Phase 3)
 
+Phase 4 adds an optional explicit save action after mapping confirmation. Unsaved
+imports retain the session behavior described here; saved originals and canonical
+data persist in the [Dataset Library](dataset_library_guide.md). The importer now
+retains original upload bytes with the parsed table for that explicit save.
+
 Open **ورود و دریافت داده‌ها** from the Streamlit sidebar. This page imports a
 single active dataset, shows its original structure, suggests a column mapping,
 and creates a separate canonical preview after explicit confirmation. It does
@@ -174,8 +179,8 @@ other source-only columns are not discarded from the original dataset.
 Only one active dataset is retained in `st.session_state`, with its original
 table, mappings, confirmed canonical copy, name, and source. It persists across
 reruns and sidebar page navigation. Uploaded bytes are held by Streamlit in
-memory, not saved by application code. There is no shared `st.cache_data` or
-permanent dataset storage. Switching XLSX worksheets requires pressing the read
+memory until an explicit Phase 4 save; merely previewing does not write them to
+disk. There is no shared `st.cache_data`. Switching XLSX worksheets requires pressing the read
 button again, and worksheet choice is remembered during the session.
 
 Parsing happens on explicit read actions. The filename/content hash, worksheet,
@@ -186,7 +191,8 @@ mapping widgets, workbook metadata, and the uploader selection. Closing/reloadin
 the browser connection, server restart, or session expiration can lose the data;
 session memory is not durable storage. Streamlit may retain disconnected-session
 memory temporarily under its own lifecycle. The application does not overwrite
-the local NHANES CSV or save uploaded medical information.
+the local NHANES CSV. Permanent storage is performed only through the separate
+explicit library-save action, with its visible privacy notice.
 
 The parsed dataset and mapping survive sidebar navigation; Streamlit may reset
 the native file-picker widget when it leaves the active page. Re-select the
@@ -194,9 +200,10 @@ workbook to switch worksheets in that case; the last worksheet choice is still
 remembered for the same file content during the session.
 
 Built-in table controls can export the displayed preview to the user's browser;
-this does not create a server-side dataset catalog. No screenshots of participant
-records or uploaded datasets are committed. The documented screenshots show the
-empty import page and column-mapping controls.
+that export action alone does not create a server-side copy. Uploaded datasets
+can be saved separately through the explicit Phase 4 library action. No screenshots
+of participant records or uploaded datasets are committed. The documented Phase 3
+screenshots show the empty import page and column-mapping controls.
 
 ## Verification
 

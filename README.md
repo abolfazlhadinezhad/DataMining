@@ -2,8 +2,8 @@
 
 A lightweight, web-based application for academic research on blood pressure
 datasets. The application is being developed incrementally across twenty phases.
-**Phases 1–3 are implemented: project initialization, official CDC NHANES
-preparation, and session-based dataset import, schema review, and preview.**
+**Phases 1–4 are implemented: project initialization, official CDC NHANES
+preparation, dataset import/schema review, and a persistent local dataset library.**
 
 The initial application provides a Persian home page, a sidebar with home
 navigation, a consistent light theme, and a research-use-only notice. The browser
@@ -20,11 +20,13 @@ used for diagnosis, treatment, or clinical decisions.**
 - Streamlit for the web interface
 - Pandas and NumPy for XPT reading, dataset integration, and feature preparation
 - openpyxl for in-memory XLSX worksheet reading
+- SQLite via Python's standard `sqlite3` for local dataset metadata
 - Git for version control
 
 The Phase 1 home content is preserved. The new Persian dataset management page
 imports local prepared NHANES data or custom CSV/XLSX files in session memory.
-No machine learning library or database is required. Preparation scripts
+Confirmed imports can be explicitly saved in the local SQLite/filesystem library;
+no database server or machine learning library is required. Preparation scripts
 download public-use data directly from the official CDC website; opening the
 web page does not download datasets.
 
@@ -35,11 +37,19 @@ blood-pressure-data-mining/
 |-- app.py
 |-- pages/
 |   |-- .gitkeep
-|   `-- 1_Dataset_Management.py
+|   |-- 1_Dataset_Management.py
+|   `-- 2_Dataset_Library.py
 |-- src/
 |   |-- __init__.py
 |   |-- ui.py
 |   |-- dataset_page.py
+|   |-- library_page.py
+|   |-- storage/
+|   |   |-- __init__.py
+|   |   |-- repository.py
+|   |   |-- files.py
+|   |   |-- catalog.py
+|   |   `-- active.py
 |   `-- data/
 |       |-- __init__.py
 |       |-- schema.py
@@ -57,8 +67,10 @@ blood-pressure-data-mining/
 |   |   |-- .gitkeep
 |   |   |-- nhanes_merged.csv  (local only)
 |   |   `-- nhanes_adults.csv  (local only)
-|   `-- metadata/
-|       `-- source_manifest.json
+|   |-- metadata/
+|   |   `-- source_manifest.json
+|   |-- app.db                    (local only; created on use)
+|   `-- storage/datasets/<UUID>/  (local only; saved originals, CSVs, metadata)
 |-- scripts/
 |   |-- download_nhanes.py
 |   `-- build_nhanes_dataset.py
@@ -67,12 +79,14 @@ blood-pressure-data-mining/
 |   |-- data_dictionary.md
 |   |-- data_quality_report.md
 |   |-- dataset_import_guide.md
+|   |-- dataset_library_guide.md
 |   `-- screenshots/
-|       `-- phase3-*.png
+|       `-- phase3-*.png, phase4-*.png
 |-- tests/
 |   |-- .gitkeep
 |   |-- test_app.py
 |   |-- test_dataset_import.py
+|   |-- test_dataset_library.py
 |   `-- test_nhanes_data.py
 |-- .streamlit/
 |   `-- config.toml
@@ -82,7 +96,7 @@ blood-pressure-data-mining/
 ```
 
 `app.py` is the application entry point and home page. `pages/` contains the
-dataset management page, `src/` holds shared Python modules, and `tests/` holds
+dataset management and library pages, `src/` holds shared Python modules, and `tests/` holds
 automated tests. `.gitkeep` files preserve directories in Git. The local
 `.venv/` environment is created during installation and is not tracked.
 
@@ -214,9 +228,9 @@ The app requires Streamlit 1.50+ for the current interactive table sizing API.
 - Download the header-only CSV template or clear the current session dataset.
 
 Uploads are limited to 20 MiB, 100,000 rows, 200 columns, and 2,000,000 cells.
-The application does not save uploaded data permanently or overwrite NHANES
-files. Data are isolated in the current Streamlit session and are not placed in
-a shared cache. A restart, session expiration, or browser reload can lose them.
+Unsaved imports remain in the current Streamlit session without a shared cache.
+A restart, session expiration, or browser reload can lose unsaved data. Phase 4
+adds explicit saving after confirmation; it never overwrites NHANES files.
 Unknown questionnaire responses never become No; custom questionnaire encodings
 remain the researcher's responsibility.
 
@@ -229,21 +243,59 @@ Screenshots contain interface controls and aggregate information only:
 [mobile import](docs/screenshots/phase3-mobile.png), and
 [mobile mapping](docs/screenshots/phase3-mobile-mapping.png).
 
+## Phase 4: persistent Dataset Library
+
+After confirming a Phase 3 mapping, enter a name/description and explicitly choose
+**ذخیره در کتابخانه دیتاست‌ها**. Open **کتابخانه دیتاست‌ها** from the sidebar to
+search, filter, sort, inspect, activate, rename, export, or delete saved uploads.
+Duplicate names/content are warned about and never overwrite earlier UUIDs.
+
+SQLite stores metadata in `data/app.db`; original uploads, canonical CSVs, and
+metadata manifests live in `data/storage/datasets/<UUID>/`. Original CSV/XLSX
+bytes are retained when available; otherwise a clearly labeled tabular CSV
+fallback is saved. Invalid/unconfirmed mappings cannot be saved. All database
+and research files remain outside Git. No new dependencies are required.
+
+The library automatically registers an existing prepared NHANES adult file under
+its official built-in name, reading actual dimensions and referencing the
+existing source instead of copying it. This entry cannot be edited or deleted.
+Missing or changed reference files are reported; there are no automatic downloads.
+
+The catalog and files survive restarts and browser refreshes. The last active
+UUID is saved in SQLite and restored into session state when intact. This is a
+**shared local-installation preference**, not a per-user setting. Invalid active
+selections are cleared gracefully. Only selected/active data are loaded; the
+listing itself uses metadata. SHA-256 verification and a full consistency-check
+action detect missing/modified files and interrupted operations.
+
+**Privacy:** storage is on the machine hosting Streamlit. There is no
+authentication, multi-user access control, or encryption at rest. Anyone with
+sufficient access may read the files. Do not use identifiable patient data in a
+public deployment without additional controls. The app sends no medical data
+to external APIs and makes no HIPAA or production-security claim.
+
+See the [Dataset Library guide](docs/dataset_library_guide.md) for the complete
+SQLite schema, service interfaces, lifecycle/error handling, privacy limitations,
+backup/restore instructions, and optional `BP_DATA_HOME` storage relocation.
+Screenshots: [desktop library](docs/screenshots/phase4-desktop.png),
+[built-in details](docs/screenshots/phase4-details.png), and
+[mobile library](docs/screenshots/phase4-mobile.png).
+
 ## Future expansion (not implemented)
 
-Later phases may add dataset management, data preprocessing, statistical
-analysis, correlation analysis, clustering, association rule mining, machine
-learning, and report generation. Add pages to `pages/` and put reusable logic in
+Later phases may add data preprocessing, statistical analysis, correlation
+analysis, clustering, association rule mining, machine learning, and report
+generation. Add pages to `pages/` and put reusable logic in
 `src/` when those phases are explicitly requested. There are no placeholder
 module implementations, inactive action buttons, example patients, or invented
-statistics in the interface. No permanent dataset catalog, database, imputation,
-scaling, statistical dashboard, correlation analysis, clustering, association
+statistics in the interface. No imputation, scaling, statistical dashboard,
+correlation analysis, clustering, association
 rules, machine learning, or PDF report is implemented.
 
 ## Data and credentials
 
-Keep research datasets under `data/`; raw XPT files and generated CSV extracts
-are ignored. Only directory placeholders and the explicit source manifest are
+Keep research datasets under `data/`; raw XPT files, CSV extracts, SQLite databases
+and journals, and managed library files are ignored. Only directory placeholders and the explicit source manifest are
 tracked there. The documentation includes aggregate quality statistics without
 participant-level records. Common dataset formats, local reports, environment
 files, and Streamlit secrets are also ignored. Review `git status` and staged changes before
@@ -266,6 +318,43 @@ explicitly synthetic fixtures only inside temporary test directories. The real
 CDC integration check runs when all four downloaded files exist; otherwise it
 is explicitly reported as skipped. It checks source hashes, XPT loading, selected
 variables, joins, and preservation of original source values.
+
+### Phase 4 verification record
+
+Executed on Windows with Python 3.13.13, SQLite 3.50.4, Streamlit 1.67.0, Pandas
+3.1.1, NumPy 2.5.5, and openpyxl 3.1.5:
+
+- The complete automated suite covers the preceding phases plus temporary
+  SQLite/filesystem libraries, original-byte and typed-CSV persistence, hashes,
+  duplicates, parameterized searches, atomic write failures, rollback, invalid
+  paths, missing files, protected built-ins, partial deletion/retry, activation,
+  fresh connections/state restoration, and Streamlit save/edit/export controls.
+  **101 tests passed with no skips**, including all 68 preceding tests.
+- No synthetic test fixture is saved into the real project's data directories;
+  test services and AppTest use temporary libraries. Real NHANES integration
+  tests read the existing source/extract without changing it.
+- In headless Edge 158.0.4370.45, saved a two-row/four-column synthetic CSV using
+  the real uploader and confirmed mappings in an isolated temporary library.
+  Stopped the actual Streamlit process, started a fresh process, and confirmed
+  the catalog entry survived. Activated it, refreshed the browser, verified
+  active-ID restoration, renamed it without changing its UUID, downloaded the
+  canonical CSV and byte-identical original, then deleted its files and DB row
+  only after explicit confirmation.
+- The built-in reference read the actual 6,064 rows and 38 original columns and
+  exposed no rename/delete controls. Service and SQL protection are also tested.
+- Desktop (1440 x 1200) and mobile (390 x 844) library layouts were checked and
+  screenshots inspected; RTL/right alignment and the collapsed mobile sidebar
+  worked, with no horizontal page overflow or JavaScript page errors.
+- Re-ran the complete Phase 3 browser import/worksheet/mapping workflow after
+  integration. Re-executed the Phase 2 build and confirmed both research CSV
+  SHA-256 hashes were unchanged. Compilation and `pip check` passed.
+
+The verification uploads lived only in temporary BP_DATA_HOME libraries. The
+saved test entry was deleted; committed screenshots show built-in metadata and
+aggregate counts only. Browser tools are not application dependencies. Windows
+and the installed versions were exercised; Linux/WSL and Python 3.11 were not
+separately run. The active preference is local-installation-wide, storage is
+unencrypted, and hard crashes can require restoring a matching DB/files backup.
 
 ### Phase 3 verification record
 
