@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from .nhanes_loader import NhanesDataError, average_readings, recode_questionnaire
+from .nhanes_loader import NhanesDataError, average_readings, parse_measurements, recode_questionnaire
 from .schema import READING_PREFIXES, SCHEMA, Selection, normalize_name, reading_group
 
 
@@ -36,9 +36,7 @@ def quality_summary(frame: pd.DataFrame) -> dict:
 
 
 def numeric_series(series: pd.Series) -> tuple[pd.Series, int]:
-    if pd.api.types.is_datetime64_any_dtype(series) or pd.api.types.is_timedelta64_dtype(series) or pd.api.types.is_bool_dtype(series):
-        return pd.Series(np.nan, index=series.index), int(series.notna().sum())
-    numeric = pd.to_numeric(series, errors="coerce")
+    numeric = parse_measurements(series)
     invalid = int((series.notna() & (numeric.isna() | ~np.isfinite(numeric))).sum())
     return numeric.where(np.isfinite(numeric)), invalid
 

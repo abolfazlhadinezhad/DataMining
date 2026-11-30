@@ -178,6 +178,39 @@ print(json.dumps({'run':s['active_processing_run_id'],'features':{k:f[k].fillna(
         with self.assertRaises(StorageError):
             service.load_input(replace(reference, output_sha256="0" * 64))
 
+    def test_uploaded_boolean_reading_is_excluded_after_activation(self):
+        from src.data.dataset_session import set_dataset
+        from src.data.dataset_validation import validate_mapping
+        frame = pd.DataFrame({"id": ["001", "002"], "BPXOSY1": [True, False],
+                              "BPXOSY2": [120., 120.], "BPXOSY3": [120., 120.],
+                              "avg_systolic": [120., 120.], "dbp": [75., 75.]})
+        session = {}
+        set_dataset(session, frame, name="Boolean fixture", source="QA", token="bool")
+        current = session["dataset_current"]
+        current["confirmed_mapping"] = current["mapping"].copy()
+        current["canonical"] = validate_mapping(frame, current["mapping"]).canonical
+        parent = self.catalog.save(current, "Boolean fixture")
+        unit = {"unit": "mmHg", "confirmed": True}
+        record = self.save(parent["id"], {"units": {"systolic_bp": unit, "diastolic_bp": unit},
+                           "column_units": {c: unit for c in frame if c.startswith("BPXO")}})
+        service = ActiveDatasetService(self.catalog)
+        service.activate(parent["id"], session)
+        service.activate_processing(record["id"], session)
+        self.assertEqual(service.load_working({}).avg_systolic.tolist(), [120., 120.])
+
+    def test_original_load_rejects_changed_bytes_after_catalog_verification(self):
+        for builtin in (False, True):
+            parent = self.catalog.ensure_builtin() if builtin else self.catalog.save(synthetic_current(), "Upload")
+            path = self.source if builtin else self.catalog.storage.managed_file(parent["id"], "original/table.csv")
+            verify = self.catalog.verify
+            def verify_then_change(identifier):
+                record = verify(identifier)
+                path.write_bytes(path.read_bytes() + b"\n")
+                return record
+            with self.subTest(builtin=builtin), patch.object(self.catalog, "verify", side_effect=verify_then_change):
+                with self.assertRaisesRegex(StorageError, "SHA-256"):
+                    self.catalog.load(parent["id"], original=True)
+
     def test_m1_read_buffer_itself_is_checked_after_file_verification(self):
         parent = self.catalog.save(synthetic_current(), "A")
         record = self.save(parent["id"])

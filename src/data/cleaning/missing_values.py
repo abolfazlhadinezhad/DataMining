@@ -10,14 +10,14 @@ from ..profiling import scalar
 from ..column_roles import column_roles
 
 
-def protected_columns(frame, mapping=None, extra=()):
+def protected_columns(frame, mapping=None, extra=(), roles=None):
     names = {normalize_name(c) for c in QUESTIONNAIRE_FEATURES}
     result = {c for c in frame if normalize_name(c).startswith("bpq") or normalize_name(c) in names}
     for field in ("hypertension_self_reported", "taking_bp_medication"):
         source = (mapping or {}).get(field)
         if isinstance(source, str) and source in frame:
             result.add(source)
-    return result | set(extra)
+    return result | set(extra) | {c for c, role in (roles or {}).items() if role == "questionnaire"}
 
 
 def handle_missing(frame, operation, mapping=None, protected=(), *, roles=None):
@@ -30,7 +30,9 @@ def handle_missing(frame, operation, mapping=None, protected=(), *, roles=None):
         raise ValueError("ستون‌های عملیات گمشدگی را صریح انتخاب کنید.")
     if strategy == "drop_rows":
         mask = frame[columns].isna().any(axis=1)
-        structural = sorted(protected_columns(frame, mapping, protected).intersection(columns))
+        structural = sorted(protected_columns(frame, mapping, protected, roles).intersection(columns))
+        if structural and mask.any() and operation.get("confirmed") is not True:
+            raise ValueError("حذف ردیف بر اساس گمشدگی ساختاری نیازمند تأیید صریح خطر سوگیری انتخاب است.")
         return result.loc[~mask].copy(), {"removed_positions": frame.index[mask].tolist(), "affected_cells": int(mask.sum() * len(frame.columns)),
             "warnings": ["حذف بر پایهٔ گمشدگی ساختاری پرسش‌نامه می‌تواند افراد واجد شرایط متفاوت را حذف و سوگیری انتخاب ایجاد کند؛ گمشده به معنی خیر نیست." ] if structural else [],
             "structural_missingness_columns": structural}
@@ -49,7 +51,7 @@ def handle_missing(frame, operation, mapping=None, protected=(), *, roles=None):
         raise ValueError("جای‌گذاری شناسه، وزن یا متغیر طراحی پیمایش و شمارنده مجاز نیست؛ شناسه نباید کسری شود.")
     if strategy in {"mean", "median"} and any(metadata[c]["role"] not in {"continuous", "unclassified_numeric"} for c in columns):
         raise ValueError("کد دسته‌ای اندازه‌گیری پیوسته نیست؛ جای‌گذاری آماری عددی مجاز نیست.")
-    if protected_columns(frame, mapping, protected).intersection(columns):
+    if protected_columns(frame, mapping, protected, roles).intersection(columns):
         raise ValueError("جای‌گذاری در متغیرهای پرسش‌نامه یا گمشدگی ساختاری محافظت‌شده مجاز نیست؛ کدهای پاسخ باید حفظ شوند.")
     if operation.get("confirm_medical_risk") is not True:
         raise ValueError("جای‌گذاری به تأیید صریح خطر تغییر تفسیر پژوهشی نیاز دارد.")

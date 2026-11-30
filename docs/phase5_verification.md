@@ -6,6 +6,23 @@ implementation defects, not documentation exceptions. Only Phase 5 remediation
 was performed; no Phase 6 algorithm or workflow was started. Independent audit
 acceptance has not been claimed.
 
+## Final implementation verification (engine version 3)
+
+Both complete suites ran in temporary project copies with isolated application
+storage. The publishable source passed 208 tests. The local integration with the
+pending IRANSansX migration passed 217 tests. Six additional regressions cover
+boolean readings (including upload through analytical activation), original-byte
+checksum verification, incomplete numbered visits, effective range units, and
+questionnaire/identifier protection.
+
+The real NHANES verification reproduced 6,064 rows, 38 columns, 19,502 missing
+cells and exactly 2,141 IQR flags across 726 rows. All seven measurement features
+matched the independent formulas after edits and after process restart.
+All seven existing research files matched the established Phase 5 SHA-256
+baseline, including the original canonical snapshot.
+
+The checkpoints below describe the earlier remediation and its test inventory.
+
 ## Executed test environments
 
 | Environment | Historical Astra context | Executed full-suite checkpoint | Final affected-suite confirmation |

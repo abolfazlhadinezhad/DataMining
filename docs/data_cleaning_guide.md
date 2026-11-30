@@ -132,7 +132,7 @@ inspection without changing data. It distinguishes:
   pairs, documented NHANES capture-limit violations and researcher-documented
   technical ranges. Unusual observations may be correct.
 
-Individual pressure pairs are inspected when ordered mapped groups, numbered
+Individual pressure pairs are inspected when matching measurement indexes, single mapped pressure fields, numbered
 BPXO columns or explicit `measurement_pairs` identify them. This catches
 inconsistent individual readings even if averages appear consistent. Missing required mapped
 pressure fields and unexpected types are reported, including after an explicit
@@ -250,7 +250,7 @@ and `positions` refer to operation-input positions.
 
 ### Derived measurement dependencies (Astra C1)
 
-Engine **version 2** reconciles existing Phase 2 measurement features before the
+Engine **version 3** reconciles existing Phase 2 measurement features before the
 first operation and after every operation. Configuration and database row schema
 remain version 1; the engine version is separately recorded. Exact formulas have
 one implementation, `calculate_measurement_features`, also used by Phase 2:
@@ -432,3 +432,20 @@ All QA libraries, research outputs and logs remain ignored by Git.
 
 See [Phase 5 verification results](phase5_verification.md) for executed checks,
 real NHANES aggregate results, screenshots and remaining limitations.
+
+### Final Phase 5 safeguards
+
+Logical values in measurement columns count as invalid, including individual
+booleans mixed with numeric readings. A mean still requires two positive,
+finite measurements. Repeated readings are paired by a shared measurement
+index. For custom groups without identifiable indexes, supply explicit pairs.
+Column-specific units take precedence. A technical range with an unknown or
+mismatched effective unit is skipped and listed in the validation report.
+
+An explicit questionnaire role protects a column from imputation and invalid
+value replacement. Dropping rows on protected questionnaire or structural
+columns requires `confirmed: true` when rows would be removed. The preview
+records the selection-bias warning. Invalid-value replacement rejects identifiers.
+
+The catalog verifies the SHA-256 of the in-memory bytes passed to the parser
+for original and canonical loads, including the built-in NHANES source.

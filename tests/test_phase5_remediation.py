@@ -47,6 +47,56 @@ def independently_derived(frame):
     return result
 
 
+class FinalAuditRegressionTests(unittest.TestCase):
+    def test_boolean_measurements_are_excluded_from_validation_and_means(self):
+        frame = fixture()
+        frame["BPXOSY1"] = pd.Series([True, np.bool_(False), 150], dtype=object)
+        frame[["BPXOSY2", "BPXOSY3"]] = 120.
+        result = execute_pipeline(frame, {}, mapping_for(frame), source_type="builtin_nhanes")
+        self.assertEqual(result.frame.avg_systolic.tolist(), [120., 120., 130.])
+        bad = [i for i in result.report["after"]["validation"]["issues"]
+               if i["column"] == "BPXOSY1" and i["code"] == "non_numeric"]
+        self.assertEqual(bad[0]["positions"], [0, 1])
+
+    def test_incomplete_numbered_groups_compare_only_the_shared_visit(self):
+        frame = pd.DataFrame({"BPXOSY1": [100], "BPXOSY2": [145], "BPXODI2": [110], "BPXODI3": [85]})
+        mapping = mapping_for(frame)
+        units = {f: {"unit": "mmHg", "confirmed": True} for f in ("systolic_bp", "diastolic_bp")}
+        report = validate_dataframe(frame, mapping, units=units)
+        self.assertEqual([(p["systolic"], p["diastolic"]) for p in report["paired_reading_checks"]],
+                         [("BPXOSY2", "BPXODI2")])
+        self.assertEqual(report["suspicious_rows"], 0)
+        with self.assertRaises(ValueError):
+            validate_dataframe(frame, mapping, units=units,
+                               measurement_pairs=[{"systolic": "BPXOSY1", "diastolic": "BPXODI2"}])
+
+    def test_range_uses_effective_column_unit(self):
+        frame = pd.DataFrame({"s": [16.]})
+        rule = {"s": {"min": 50, "unit": "mmHg", "rationale": "Test instrument"}}
+        for label, confirmed in [("kPa", True), ("", False)]:
+            report = validate_dataframe(frame, {"systolic_bp": "s"},
+                units={"systolic_bp": {"unit": "mmHg", "confirmed": True}},
+                column_units={"s": {"unit": label, "confirmed": confirmed}}, technical_ranges=rule)
+            self.assertEqual(report["unperformed_checks"][0]["check"], "technical_range")
+            self.assertFalse(report["issues"])
+
+    def test_custom_questionnaire_and_identifier_protections(self):
+        frame = pd.DataFrame({"q": [1., None], "pid": ["A-1", "0002"]})
+        config = {"column_roles": {"q": "questionnaire"}, "numeric_columns": ["pid"]}
+        mapping = {"participant_id": "pid"}
+        operations = [
+            {"type": "missing", "strategy": "constant", "columns": ["q"], "value": 2, "confirm_medical_risk": True},
+            {"type": "invalid", "action": "set_missing", "columns": ["pid"], "codes": ["non_numeric"], "confirmed": True},
+            {"type": "missing", "strategy": "drop_rows", "columns": ["q"]},
+        ]
+        for op in operations:
+            with self.subTest(op=op), self.assertRaises(ValueError):
+                execute_pipeline(frame, {**config, "operations": [op]}, mapping)
+        result = execute_pipeline(frame, {**config, "operations": [{**operations[-1], "confirmed": True}]}, mapping)
+        self.assertEqual(result.frame.pid.tolist(), ["A-1"])
+        self.assertTrue(result.report["operations"][0]["warnings"])
+
+
 class DerivedConsistencyTests(unittest.TestCase):
     def test_c1_all_seven_recalculated_after_each_source_imputation(self):
         frame = fixture()
@@ -206,7 +256,7 @@ class UnitAndRoleTests(unittest.TestCase):
                 assert_frame_equal(frame, before)
 
     def test_s3_structural_missingness_row_removal_has_explicit_warning(self):
-        _, audit = handle_missing(pd.DataFrame({"BPQ150": [1., None]}), {"strategy": "drop_rows", "columns": ["BPQ150"]})
+        _, audit = handle_missing(pd.DataFrame({"BPQ150": [1., None]}), {"strategy": "drop_rows", "columns": ["BPQ150"], "confirmed": True})
         self.assertEqual(audit["structural_missingness_columns"], ["BPQ150"])
         self.assertTrue(audit["warnings"])
 

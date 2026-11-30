@@ -133,7 +133,7 @@ def render_quality(frame, report, key):
         if validation["unconfirmed_units"]:
             st.warning("واحدهای تأییدنشده: " + "، ".join(validation["unconfirmed_units"]) + "؛ تبدیل واحد انجام نمی‌شود.")
         if validation.get("unperformed_checks"):
-            st.warning("مقایسهٔ برخی جفت خوانش‌ها به دلیل واحد نامشخص یا ناسازگار انجام نشد؛ نبود پرچم به معنی تأیید سازگاری نیست.")
+            st.warning("برخی بررسی‌های فشار خون یا بازهٔ فنی به دلیل واحد نامشخص یا ناسازگار انجام نشد؛ نبود پرچم به معنی تأیید سازگاری نیست.")
             st.json(validation["unperformed_checks"], expanded=False)
         st.write("ستون‌های دارای نوع غیرمنتظره", validation["unexpected_types"])
         st.json(validation["units"], expanded=False)
@@ -203,6 +203,7 @@ def configuration_controls(frame, mapping, source_type, prefix, threshold, multi
                     op["columns"] = st.multiselect("ستون‌های عملیات گمشدگی", choices, key=prefix + "_missing_columns_" + strategy)
                     if strategy == "drop_rows" and protected_columns(frame, mapping, extra_protected).intersection(op["columns"]):
                         st.warning("حذف ردیف بر پایهٔ گمشدگی ساختاری می‌تواند سوگیری انتخاب ایجاد کند؛ الگوی پرش پرسش‌نامه را بازبینی کنید. گمشده به معنی خیر نیست.")
+                        op["confirmed"] = st.checkbox("خطر سوگیری انتخاب را بررسی کردم و حذف این ردیف‌ها را تأیید می‌کنم.", key=prefix + "_structural_drop_confirm")
                 if strategy == "drop_columns":
                     op["threshold"] = st.number_input("حذف فقط در صورت درصد گمشدگی بیشتر از", 0.0, 100.0, threshold, key=prefix + "_drop_threshold")
                 if strategy == "constant":

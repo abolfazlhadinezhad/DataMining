@@ -7,6 +7,7 @@ import hashlib
 from http.client import HTTPException
 import json
 from pathlib import Path
+from typing import BinaryIO
 import struct
 import tempfile
 from urllib.error import HTTPError, URLError
@@ -101,7 +102,7 @@ def select_variables(frame: pd.DataFrame, source: str) -> pd.DataFrame:
     if missing:
         raise NhanesDataError(f"{source}: required variables missing: {', '.join(sorted(missing))}")
     selected = frame.loc[:, list(SOURCE_COLUMNS[source])].copy()
-    if any(not pd.api.types.is_numeric_dtype(selected[column]) for column in selected):
+    if any(not pd.api.types.is_numeric_dtype(selected[column]) or pd.api.types.is_bool_dtype(selected[column]) for column in selected):
         raise NhanesDataError(f"{source}: selected variables must be numeric.")
     return selected
 
@@ -239,9 +240,20 @@ def merge_sources(sources: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, list[
     return merged, audit
 
 
+def parse_measurements(series):
+    """Parse numeric measurements without treating logical or temporal values as readings."""
+    if (pd.api.types.is_bool_dtype(series) or pd.api.types.is_datetime64_any_dtype(series)
+            or pd.api.types.is_timedelta64_dtype(series)):
+        return pd.Series(np.nan, index=series.index)
+    if pd.api.types.is_object_dtype(series) or isinstance(series.dtype, pd.CategoricalDtype):
+        series = series.astype(object)
+        series = series.mask(series.map(lambda value: isinstance(value, (bool, np.bool_))).fillna(False))
+    return pd.to_numeric(series, errors="coerce")
+
+
 def valid_readings(frame: pd.DataFrame, prefix: str) -> pd.DataFrame:
     """Only finite positive numeric readings; no statistical outlier trimming."""
-    readings = frame[[f"{prefix}{number}" for number in (1, 2, 3)]].apply(pd.to_numeric, errors="coerce").astype("float64")
+    readings = frame[[f"{prefix}{number}" for number in (1, 2, 3)]].apply(parse_measurements).astype("float64")
     return readings.where(np.isfinite(readings) & (readings > 0))
 
 
@@ -298,7 +310,7 @@ def select_adults(frame: pd.DataFrame) -> pd.DataFrame:
     return frame.loc[frame["RIDAGEYR"].ge(20)].copy()
 
 
-def load_prepared_adults(path: Path | None = None) -> pd.DataFrame:
+def load_prepared_adults(path: Path | BinaryIO | None = None) -> pd.DataFrame:
     """Read the local prepared extract, without network access or rebuilding."""
     path = path or PROJECT_ROOT / "data" / "processed" / "nhanes_adults.csv"
     try:

@@ -2,11 +2,12 @@
 
 import pandas as pd
 
+from ..column_roles import column_roles
 from ..validation import validate_dataframe
 from .missing_values import protected_columns
 
 
-def handle_invalid(frame, operation, mapping=None, *, protected=(), original_positions=None, **validation_options):
+def handle_invalid(frame, operation, mapping=None, *, protected=(), roles=None, original_positions=None, **validation_options):
     report = validate_dataframe(frame, mapping, **validation_options)
     for issue in report["issues"]:
         issue["position_space"] = "operation_input"
@@ -19,7 +20,10 @@ def handle_invalid(frame, operation, mapping=None, *, protected=(), original_pos
     columns, codes = operation.get("columns", []), operation.get("codes", [])
     if not columns or any(c not in frame for c in columns) or not codes or set(codes) - {"non_numeric", "infinite", "negative", "zero"}:
         raise ValueError("ستون‌ها و قواعد فنی تغییر به گمشده را صریح انتخاب کنید.")
-    if protected_columns(frame, mapping, protected).intersection(columns):
+    metadata = column_roles(frame, mapping, roles)
+    if any(metadata[c]["role"] == "identifier" for c in columns):
+        raise ValueError("شناسهٔ شرکت‌کننده نباید به مقدار گمشده تبدیل شود.")
+    if protected_columns(frame, mapping, protected, roles).intersection(columns):
         raise ValueError("پاسخ‌های پرسش‌نامه و متغیرهای ساختاری محافظت‌شده قابل تبدیل ضمنی به گمشده نیستند.")
     result, changed = frame.copy(deep=True), set()
     for issue in report["issues"]:

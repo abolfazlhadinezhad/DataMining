@@ -1,5 +1,7 @@
 """Explicit units and paired source measurements; no conversion or guessing."""
 
+import re
+
 from .schema import READING_PREFIXES
 
 CDC_BASE = "https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2021/DataFiles/"
@@ -73,13 +75,32 @@ def pressure_pairs(frame, mapping, explicit=None):
         if sy in frame and di in frame:
             pairs.append((sy, di))
     sy, di = source_columns(mapping.get("systolic_bp")), source_columns(mapping.get("diastolic_bp"))
-    if len(sy) == len(di):
-        pairs.extend((s, d) for s, d in zip(sy, di) if s in frame and d in frame)
+    # A number can precede or follow the measurement name (visit2_sy, BPXOSY2).
+    # Infer a repeated pair only when its index identifies one column on each side.
+    def indexed(columns):
+        visits = {}
+        for column in columns:
+            numbers = re.findall(r"\d+", column)
+            if column in frame and len(numbers) == 1:
+                visits.setdefault(int(numbers[0]), []).append(column)
+        return visits
+
+    systolic, diastolic = indexed(sy), indexed(di)
+    for visit, sources in systolic.items():
+        targets = diastolic.get(visit, [])
+        if len(sources) == len(targets) == 1:
+            pairs.append((sources[0], targets[0]))
+    if len(sy) == len(di) == 1 and sy[0] in frame and di[0] in frame and not re.search(r"\d", sy[0] + di[0]):
+        pairs.append((sy[0], di[0]))
     if explicit is not None:
         if not isinstance(explicit, list):
             raise ValueError("فرادادهٔ جفت خوانش‌ها باید فهرست باشد.")
         for pair in explicit:
             if not isinstance(pair, dict) or set(pair) != {"systolic", "diastolic"} or any(pair[k] not in frame for k in pair):
                 raise ValueError("جفت خوانش فشار خون معتبر نیست.")
-            pairs.append((pair["systolic"], pair["diastolic"]))
+            s, d = pair["systolic"], pair["diastolic"]
+            si, di_index = indexed([s]), indexed([d])
+            if si and di_index and si.keys() != di_index.keys():
+                raise ValueError("شمارهٔ نوبت خوانش سیستول و دیاستول یکسان نیست.")
+            pairs.append((s, d))
     return list(dict.fromkeys(pairs))

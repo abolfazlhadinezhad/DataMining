@@ -6,6 +6,7 @@ import pandas as pd
 
 from .dataset_validation import numeric_series
 from .profiling import scalar
+from .nhanes_loader import parse_measurements
 from .schema import SCHEMA, READING_PREFIXES
 
 
@@ -71,7 +72,7 @@ def validate_dataframe(frame, mapping=None, *, units=None, numeric_columns=None,
             continue
         series = frame[column]
         values, _ = numeric_series(series)
-        parsed = pd.to_numeric(series, errors="coerce") if not (pd.api.types.is_datetime64_any_dtype(series) or pd.api.types.is_timedelta64_dtype(series) or pd.api.types.is_bool_dtype(series)) else pd.Series(float("nan"), index=series.index)
+        parsed = parse_measurements(series)
         infinite = parsed.isin([float("inf"), float("-inf")])
         bad = series.notna() & parsed.isna()
         add("non_numeric", column, bad, rationale="Selected numeric semantic field or explicit numeric column; original values retained.")
@@ -104,9 +105,11 @@ def validate_dataframe(frame, mapping=None, *, units=None, numeric_columns=None,
             raise ValueError("بازهٔ فنی معتبر نیست.")
         if not isinstance(rule.get("rationale"), str) or not rule["rationale"].strip() or not rule.get("unit"):
             raise ValueError("بازهٔ فنی به دلیل مستند و واحد تأییدشده نیاز دارد.")
-        matching = [meta for field, meta in units.items() if column in source_columns(mapping.get(field))]
-        if not any(m["confirmed"] and m["unit"] == rule["unit"] for m in matching):
-            raise ValueError("واحد بازه با واحد تأییدشدهٔ متغیر تطابق ندارد.")
+        effective = column_unit(column, mapping, units, column_units, source_type)
+        if not effective["confirmed"] or effective["unit"] != rule["unit"]:
+            skipped.append({"check": "technical_range", "column": column, "required_unit": rule["unit"],
+                            "column_unit": effective, "reason": "incompatible_units" if effective["confirmed"] else "unknown_units"})
+            continue
         low, high = rule.get("min"), rule.get("max")
         if low is None and high is None:
             raise ValueError("حداقل یکی از حدود بازه را مشخص کنید.")

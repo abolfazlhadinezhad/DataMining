@@ -1,5 +1,6 @@
 """Coordinate validated metadata and managed files without Streamlit imports."""
 
+import io
 import json
 from pathlib import Path
 import sqlite3
@@ -94,7 +95,8 @@ class DatasetCatalogService:
             return existing  # Never silently replace a registered research source.
         if not self.nhanes_path.is_file():
             return None
-        original = load_prepared_adults(self.nhanes_path)
+        source_content = self.nhanes_path.read_bytes()
+        original = load_prepared_adults(io.BytesIO(source_content))
         mapping = {key: info["selection"] for key, info in detect_columns(list(original)).items()}
         result = validate_mapping(original, mapping)
         if not result.valid:
@@ -107,7 +109,7 @@ class DatasetCatalogService:
         }
         try:
             return self._publish(BUILTIN_ID, BUILTIN_NAME, "دادهٔ عمومی بزرگسالان از CDC؛ برآورد جمعیتی به وزن‌دهی و روش‌های متناسب با طراحی پیمایش نیاز دارد.",
-                                 "builtin_nhanes", "csv", self.nhanes_path.name, original, result.canonical, mapping, metadata, {})
+                                 "builtin_nhanes", "csv", self.nhanes_path.name, original, result.canonical, mapping, metadata, {}, builtin_content=source_content)
         except sqlite3.IntegrityError:
             # Another connection can register the same protected built-in first.
             existing = self.repository.get(BUILTIN_ID)
@@ -115,7 +117,7 @@ class DatasetCatalogService:
                 raise
             return existing
 
-    def _publish(self, identifier, name, description, source_type, original_format, original_filename, original, canonical, mapping, metadata, files) -> dict:
+    def _publish(self, identifier, name, description, source_type, original_format, original_filename, original, canonical, mapping, metadata, files, *, builtin_content=None) -> dict:
         directory = self.storage.directory(identifier)
         # The staging directory is a UUID too, but never appears in the DB catalog.
         staging_id = str(uuid4())
@@ -136,7 +138,7 @@ class DatasetCatalogService:
                 source_content = files[f"original/source.{original_format}"]
                 source_sha, source_size = digest_bytes(source_content), len(source_content)
             else:
-                source_sha, source_size = sha256_file(self.nhanes_path), self.nhanes_path.stat().st_size
+                source_sha, source_size = digest_bytes(builtin_content), len(builtin_content)
             files["canonical.csv"] = csv_bytes(canonical, missing_token)
             metadata["file_hashes"] = {relative: digest_bytes(content) for relative, content in files.items()}
             now = utc_now()
@@ -208,13 +210,20 @@ class DatasetCatalogService:
         except StorageError:
             return "نیازمند بررسی / حذف ناقص"
 
+    @staticmethod
+    def _verified_bytes(path, checksum):
+        content = path.read_bytes()
+        if digest_bytes(content) != checksum:
+            raise StorageError("SHA-256 محتوای خوانده‌شده با مرجع ثبت‌شده تطابق ندارد.")
+        return content
+
     def load(self, identifier: str, *, original: bool = False) -> pd.DataFrame:
         record = self.verify(identifier)
         metadata = json.loads(record["metadata_json"])
         if original and record["is_builtin"]:
-            return load_prepared_adults(self.nhanes_path)
+            return load_prepared_adults(io.BytesIO(self._verified_bytes(self.nhanes_path, record["sha256"])))
         relative = "original/table.csv" if original else "canonical.csv"
-        frame = read_snapshot(self.storage.managed_file(identifier, relative).read_bytes(),
+        frame = read_snapshot(self._verified_bytes(self.storage.managed_file(identifier, relative), metadata["file_hashes"][relative]),
                               metadata["original_dtypes" if original else "canonical_dtypes"], metadata["missing_token"])
         expected_columns = metadata["original_columns"] if original else json.loads(record["canonical_columns_json"])
         if list(frame) != expected_columns or len(frame) != record["row_count"]:
@@ -225,7 +234,7 @@ class DatasetCatalogService:
         record = self.verify(identifier)
         if original:
             path = self.nhanes_path if record["is_builtin"] else self.storage.managed_file(identifier, f"original/source.{record['original_format']}")
-            return path.read_bytes(), record["original_filename"]
+            return self._verified_bytes(path, record["sha256"]), record["original_filename"]
         # Public CSV exports use empty missing cells, not the internal lossless token.
         return self.load(identifier).to_csv(index=False, lineterminator="\n").encode("utf-8-sig"), "canonical.csv"
 

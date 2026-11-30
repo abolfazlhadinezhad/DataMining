@@ -224,8 +224,8 @@ class ValidationTests(unittest.TestCase):
 
     def test_documented_ranges_require_confirmed_matching_units(self):
         rule = {"sbp": {"max": 150, "unit": "kPa", "rationale": "Synthetic instrument specification for a software test, not a medical range."}}
-        with self.assertRaises(ValueError):
-            validate_dataframe(fixture(), MAPPING, technical_ranges=rule)
+        report = validate_dataframe(fixture(), MAPPING, technical_ranges=rule)
+        self.assertTrue(any(c["check"] == "technical_range" for c in report["unperformed_checks"]))
         units = {"systolic_bp": {"unit": "kPa", "confirmed": True}}
         self.assertEqual(validate_dataframe(fixture(), MAPPING, units=units, technical_ranges=rule)["invalid_cells"], 0)
 

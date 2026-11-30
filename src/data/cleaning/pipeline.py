@@ -15,10 +15,10 @@ from .missing_values import handle_missing
 from .outliers import handle_outliers, screen_iqr
 
 
-ENGINE_VERSION = 2
+ENGINE_VERSION = 3
 CONFIGURATION_VERSION = 1
 ALLOWED = {
-    "missing": {"type", "strategy", "columns", "threshold", "value", "confirm_medical_risk"},
+    "missing": {"type", "strategy", "columns", "threshold", "value", "confirmed", "confirm_medical_risk"},
     "duplicates": {"type", "kind", "columns", "keep", "confirmed"},
     "invalid": {"type", "action", "columns", "codes", "confirmed"},
     "outliers": {"type", "action", "columns", "multiplier", "confirmed"},
@@ -126,7 +126,7 @@ def execute_pipeline(frame, configuration, mapping=None, *, source_type="uploade
                 work, details = remove_duplicates(work, op, mapping)
             elif op["type"] == "invalid":
                 work, details = handle_invalid(work, op, mapping, units=config.get("units"), source_type=source_type,
-                    protected=config.get("protected_columns", []),
+                    protected=config.get("protected_columns", []), roles={c: r for c, r in config.get("column_roles", {}).items() if c in work},
                     original_positions=input_positions,
                     column_units={c: m for c, m in config.get("column_units", {}).items() if c in work},
                     measurement_pairs=[p for p in config.get("measurement_pairs", []) if all(c in work for c in p.values())],
