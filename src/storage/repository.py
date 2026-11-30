@@ -4,6 +4,8 @@ from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
 
+from .migrations import migrate_preprocessing
+
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS datasets (
@@ -51,11 +53,13 @@ class DatasetRepository:
         database.parent.mkdir(parents=True, exist_ok=True)
         with self.connection() as connection:
             connection.executescript(SCHEMA_SQL)
+            migrate_preprocessing(connection)
 
     @contextmanager
     def connection(self):
         connection = sqlite3.connect(self.database, timeout=10)
         connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys=ON")
         try:
             with connection:
                 yield connection
@@ -101,6 +105,7 @@ class DatasetRepository:
 
     def set_active(self, identifier: str | None) -> None:
         with self.transaction() as connection:
+            connection.execute("DELETE FROM app_settings WHERE key='active_processing_run_id'")
             if identifier is None:
                 connection.execute("DELETE FROM app_settings WHERE key='active_dataset_id'")
             else:
@@ -108,3 +113,19 @@ class DatasetRepository:
                 if row is None or row[0] != "ready":
                     raise ValueError("Dataset is unavailable")
                 connection.execute("INSERT INTO app_settings(key,value) VALUES('active_dataset_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (identifier,))
+
+    def active_run_id(self) -> str | None:
+        with self.connection() as connection:
+            row = connection.execute("SELECT value FROM app_settings WHERE key='active_processing_run_id'").fetchone()
+        return row[0] if row else None
+
+    def set_active_run(self, dataset_id, run_id) -> None:
+        with self.transaction() as connection:
+            if run_id is None:
+                connection.execute("DELETE FROM app_settings WHERE key='active_processing_run_id'")
+                return
+            parent = connection.execute("SELECT value FROM app_settings WHERE key='active_dataset_id'").fetchone()
+            run = connection.execute("SELECT dataset_id,status FROM preprocessing_runs WHERE id=?", (run_id,)).fetchone()
+            if not parent or parent[0] != dataset_id or not run or run[0] != dataset_id or run[1] != "success":
+                raise ValueError("نسخهٔ پردازش به دیتاست فعال تعلق ندارد.")
+            connection.execute("INSERT INTO app_settings(key,value) VALUES('active_processing_run_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (run_id,))

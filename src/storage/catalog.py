@@ -257,6 +257,10 @@ class DatasetCatalogService:
         record = self.require(identifier)
         if record["is_builtin"]:
             raise StorageError("حذف مجموعه‌دادهٔ داخلی NHANES مجاز نیست.")
+        with self.repository.connection() as connection:
+            has_runs = connection.execute("SELECT 1 FROM preprocessing_runs WHERE dataset_id=? LIMIT 1", (identifier,)).fetchone()
+        if has_runs:
+            raise StorageError("این دیتاست تاریخچهٔ پردازش تغییرناپذیر دارد؛ حذف منبع و نسخه‌های پیشین مجاز نیست.")
         # A durable tombstone makes interrupted/partial removal visible and retryable.
         with self.repository.transaction() as connection:
             connection.execute("UPDATE datasets SET status='deleting' WHERE id=? AND is_builtin=0", (identifier,))

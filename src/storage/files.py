@@ -64,8 +64,11 @@ def read_snapshot(content: bytes, dtypes: dict, missing_token: str) -> pd.DataFr
                 frame[column] = pd.to_datetime(frame[column])
             elif dtype.startswith("timedelta64"):
                 frame[column] = pd.to_timedelta(frame[column])
-            elif dtype == "bool":
-                frame[column] = frame[column].map({"True": True, "False": False})
+            elif dtype in {"bool", "boolean"}:
+                nonmissing = frame[column].dropna()
+                if not nonmissing.isin(["True", "False"]).all():
+                    raise ValueError("Invalid boolean representation")
+                frame[column] = frame[column].map({"True": True, "False": False}).astype(dtype)
             elif dtype not in {"object", "str", "string"}:
                 frame[column] = frame[column].astype(dtype)
     except (ValueError, TypeError, OverflowError) as exc:
