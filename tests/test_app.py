@@ -32,7 +32,9 @@ class AppTests(unittest.TestCase):
         self.assertFalse(page.exception)
         self.assertEqual(page.title[0].value, "داده‌کاوی فشار خون")
         self.assertIn("صرفاً برای استفادهٔ پژوهشی", page.warning[0].value)
-        self.assertEqual([element.proto.label for element in page.get("page_link")], ["خانه", "ورود و دریافت داده‌ها", "کتابخانه دیتاست‌ها"])
+        labels = [element.proto.label for element in page.get("page_link")]
+        self.assertEqual(labels[:3], ["خانه", "ورود و دریافت داده‌ها", "کتابخانه دیتاست‌ها"])
+        self.assertIn("پاک‌سازی و آماده‌سازی داده‌ها", labels)
 
     def test_import_page_starts_without_loading_or_downloading_data(self):
         with patch("src.dataset_page.load_prepared_adults") as loader:

@@ -38,5 +38,6 @@ def render_sidebar() -> None:
         st.page_link("app.py", label="خانه")
         st.page_link("pages/1_Dataset_Management.py", label="ورود و دریافت داده‌ها")
         st.page_link("pages/2_Dataset_Library.py", label="کتابخانه دیتاست‌ها")
+        st.page_link("pages/4_Data_Cleaning.py", label="پاک‌سازی و آماده‌سازی داده‌ها")
         st.divider()
-        st.caption("فاز ۴ از ۲۰ · کتابخانه و ذخیره‌سازی داده‌ها")
+        st.caption("فاز ۵ از ۲۰ · کیفیت و پاک‌سازی داده‌ها")
