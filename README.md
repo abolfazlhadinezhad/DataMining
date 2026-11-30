@@ -2,8 +2,9 @@
 
 A lightweight, web-based application for academic research on blood pressure
 datasets. The application is being developed incrementally across twenty phases.
-**Phases 1–4 are implemented: project initialization, official CDC NHANES
-preparation, dataset import/schema review, and a persistent local dataset library.**
+**Phases 1–5 are implemented: project initialization, official CDC NHANES
+preparation, dataset import/schema review, a persistent local dataset library,
+and an auditable data quality and cleaning engine.**
 
 The initial application provides a Persian home page, a sidebar with home
 navigation, a consistent light theme, and a research-use-only notice. The browser
@@ -281,14 +282,49 @@ Screenshots: [desktop library](docs/screenshots/phase4-desktop.png),
 [built-in details](docs/screenshots/phase4-details.png), and
 [mobile library](docs/screenshots/phase4-mobile.png).
 
+## Phase 5: data quality, cleaning and validation
+
+Open **پاک‌سازی و آماده‌سازی داده‌ها** and select an existing library dataset.
+Run full-column profiling, inspect missingness and duplicates, review technical
+validation and units, and screen numeric observations with configurable IQR.
+These are data-quality checks, not diagnoses or nationally weighted estimates.
+
+No cleaning is selected by default. Explicitly configure ordered operations,
+preview actual before/after counts and affected records, confirm execution,
+inspect the result, then save a separately named processing run. Optional actions
+include selected row/column removal, mean/median/mode/constant imputation,
+confirmed duplicate removal, selected invalid-to-missing replacement and
+confirmed outlier removal. BPQ and other protected structural questionnaire
+variables reject imputation; missing and unknown answers never become No.
+
+Runs preserve all original columns by default, including the 38-column NHANES
+table and survey variables. Original files and canonical snapshots remain
+untouched. An additive SQLite migration stores immutable `preprocessing_runs`,
+with separate atomic output folders, checksums, configurations, complete quality
+reports and original-row lineage. Source datasets with processing history cannot
+be deleted through the library. Historical versions can be inspected, compared,
+downloaded as CSV/JSON, and explicitly activated without changing the original
+dataset ID. Future analyses use `ActiveDatasetService.load_working(state)`;
+the existing `load_active` remains the Phase 4 canonical view.
+
+Plotly is the only runtime dependency added for Phase 5. Full instructions,
+research cautions, storage details, service APIs, and configuration examples:
+[data cleaning guide](docs/data_cleaning_guide.md). Executed checks and actual
+NHANES aggregates: [Phase 5 verification](docs/phase5_verification.md).
+Screenshots use an explicitly labeled **synthetic software fixture**:
+[desktop before](docs/screenshots/phase5-desktop-before.png),
+[desktop after](docs/screenshots/phase5-desktop-after.png),
+[missingness chart](docs/screenshots/phase5-missingness.png), and
+[mobile](docs/screenshots/phase5-mobile.png).
+
 ## Future expansion (not implemented)
 
-Later phases may add data preprocessing, statistical analysis, correlation
+Later phases may add scaling/encoding, statistical analysis, correlation
 analysis, clustering, association rule mining, machine learning, and report
 generation. Add pages to `pages/` and put reusable logic in
 `src/` when those phases are explicitly requested. There are no placeholder
 module implementations, inactive action buttons, example patients, or invented
-statistics in the interface. No imputation, scaling, statistical dashboard,
+statistics in the interface. No scaling, statistical dashboard,
 correlation analysis, clustering, association
 rules, machine learning, or PDF report is implemented.
 
