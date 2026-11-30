@@ -185,15 +185,18 @@ class ProcessingTests(unittest.TestCase):
         self.assertEqual(state["active_dataset_id"], second["id"])
         self.assertIsNone(self.catalog.repository.active_run_id())
 
-    def test_corrupt_or_missing_active_run_falls_back_to_original(self):
+    def test_corrupt_or_missing_active_run_fails_without_implicit_original(self):
         record = self.save()
         active, state = ActiveDatasetService(self.catalog), {}
         active.activate(self.original["id"], state)
         active.activate_processing(record["id"], state)
         self.runs.path(record["dataset_id"], record["id"], "cleaned.csv").unlink()
+        with self.assertRaises(StorageError):
+            active.load_working(state)
+        self.assertEqual(self.catalog.repository.active_run_id(), record["id"])
+        self.assertEqual(state["active_processing_run_id"], record["id"])
+        active.use_original(state)
         self.assertEqual(active.load_working(state).shape, (2, 4))
-        self.assertIsNone(self.catalog.repository.active_run_id())
-        self.assertNotIn("active_processing_run_id", state)
 
     def test_working_returns_copy_and_switch_original_clears_run(self):
         record = self.save()

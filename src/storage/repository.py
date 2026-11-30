@@ -3,8 +3,14 @@
 from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
+from uuid import uuid4
 
 from .migrations import migrate_preprocessing
+from .files import StorageError
+
+
+class SelectionConflict(StorageError):
+    """A stale session must not overwrite a newer durable preference."""
 
 
 SCHEMA_SQL = """
@@ -104,15 +110,7 @@ class DatasetRepository:
         return row[0] if row else None
 
     def set_active(self, identifier: str | None) -> None:
-        with self.transaction() as connection:
-            connection.execute("DELETE FROM app_settings WHERE key='active_processing_run_id'")
-            if identifier is None:
-                connection.execute("DELETE FROM app_settings WHERE key='active_dataset_id'")
-            else:
-                row = connection.execute("SELECT status FROM datasets WHERE id=?", (identifier,)).fetchone()
-                if row is None or row[0] != "ready":
-                    raise ValueError("Dataset is unavailable")
-                connection.execute("INSERT INTO app_settings(key,value) VALUES('active_dataset_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (identifier,))
+        self.set_active_selection(identifier, None)
 
     def active_run_id(self) -> str | None:
         with self.connection() as connection:
@@ -120,12 +118,34 @@ class DatasetRepository:
         return row[0] if row else None
 
     def set_active_run(self, dataset_id, run_id) -> None:
+        current = self.active_selection()
+        if current["dataset_id"] != dataset_id:
+            raise ValueError("نسخهٔ پردازش به دیتاست فعال تعلق ندارد.")
+        self.set_active_selection(dataset_id, run_id, expected_revision=current["revision"])
+
+    def active_selection(self):
+        with self.connection() as connection:
+            settings = dict(connection.execute("SELECT key,value FROM app_settings WHERE key IN ('active_dataset_id','active_processing_run_id','active_selection_revision')").fetchall())
+        return {"dataset_id": settings.get("active_dataset_id"), "run_id": settings.get("active_processing_run_id"), "revision": settings.get("active_selection_revision", "")}
+
+    def set_active_selection(self, dataset_id, run_id, *, expected_revision=None):
+        """Atomically validate and replace a selection, optionally using CAS."""
         with self.transaction() as connection:
-            if run_id is None:
-                connection.execute("DELETE FROM app_settings WHERE key='active_processing_run_id'")
-                return
-            parent = connection.execute("SELECT value FROM app_settings WHERE key='active_dataset_id'").fetchone()
-            run = connection.execute("SELECT dataset_id,status FROM preprocessing_runs WHERE id=?", (run_id,)).fetchone()
-            if not parent or parent[0] != dataset_id or not run or run[0] != dataset_id or run[1] != "success":
-                raise ValueError("نسخهٔ پردازش به دیتاست فعال تعلق ندارد.")
-            connection.execute("INSERT INTO app_settings(key,value) VALUES('active_processing_run_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (run_id,))
+            revision = connection.execute("SELECT value FROM app_settings WHERE key='active_selection_revision'").fetchone()
+            if expected_revision is not None and expected_revision != (revision[0] if revision else ""):
+                raise SelectionConflict("انتخاب ذخیره‌شده در نشست دیگری تغییر کرده است؛ انتخاب این نشست فقط محلی باقی ماند و انتخاب نشست دیگر بازنویسی نشد.")
+            if dataset_id is not None:
+                parent = connection.execute("SELECT status FROM datasets WHERE id=?", (dataset_id,)).fetchone()
+                if not parent or parent[0] != "ready":
+                    raise ValueError("Dataset is unavailable")
+            if run_id is not None:
+                run = connection.execute("SELECT dataset_id,status FROM preprocessing_runs WHERE id=?", (run_id,)).fetchone()
+                if not run or run[0] != dataset_id or run[1] != "success":
+                    raise ValueError("نسخهٔ پردازش به دیتاست فعال تعلق ندارد.")
+            new_revision = str(uuid4())
+            for key, value in (("active_dataset_id", dataset_id), ("active_processing_run_id", run_id), ("active_selection_revision", new_revision)):
+                if value is None:
+                    connection.execute("DELETE FROM app_settings WHERE key=?", (key,))
+                else:
+                    connection.execute("INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+            return new_revision

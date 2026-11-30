@@ -8,7 +8,8 @@ from uuid import uuid4
 import pandas as pd
 from pandas.testing import assert_frame_equal
 
-from src.data.cleaning.pipeline import execute_pipeline
+from src.data.cleaning.pipeline import ENGINE_VERSION, execute_pipeline
+from src.data.derived import managed_features, require_consistent_features
 from src.data.nhanes_loader import sha256_file, utc_now
 from .files import StorageError, atomic_bytes, csv_bytes, digest_bytes, json_text, read_snapshot, validate_id
 
@@ -103,7 +104,8 @@ class ProcessingRunService:
                     "working_input_sha256": digest_bytes(input_bytes),
                     "source_file_hashes": original_metadata["file_hashes"],
                     "file_hashes": {k: digest_bytes(v) for k, v in files.items()},
-                    "pandas_version": pd.__version__, "engine_schema_version": 1,
+                    "pandas_version": pd.__version__, "engine_schema_version": ENGINE_VERSION,
+                    "derived_consistency": result.report["after"]["derived_consistency"],
                     "input_version": "original_full_table"}
         record = {"id": run_id, "dataset_id": dataset_id, "run_name": name, "created_at": utc_now(),
                   "input_sha256": original_record["sha256"], "output_sha256": checksum,
@@ -176,7 +178,10 @@ class ProcessingRunService:
     def load(self, run_id):
         record = self.verify(run_id)
         metadata = json.loads(record["metadata_json"])
-        frame = read_snapshot(self.path(record["dataset_id"], run_id, "cleaned.csv").read_bytes(), metadata["dtypes"], metadata["missing_token"])
+        content = self.path(record["dataset_id"], run_id, "cleaned.csv").read_bytes()
+        if digest_bytes(content) != record["output_sha256"]:
+            raise StorageError("بایت‌های ورودی خوانده‌شده با SHA-256 نسخهٔ پردازش تطابق ندارند.")
+        frame = read_snapshot(content, metadata["dtypes"], metadata["missing_token"])
         if list(frame.shape) != [record["output_rows"], record["output_columns"]] or list(frame) != metadata["output_column_names"]:
             raise StorageError("ابعاد خروجی با فراداده هم‌خوانی ندارد.")
         return frame
@@ -189,3 +194,41 @@ class ProcessingRunService:
             # Internal snapshots are lossless. Human CSV uses blank missing cells.
             return self.load(run_id).to_csv(index=False, lineterminator="\n").encode("utf-8-sig")
         return self.path(record["dataset_id"], run_id, filename).read_bytes()
+
+    def load_for_analysis(self, dataset_id, run_id, output_sha256, *, required_features=None):
+        record = self.verify(run_id)
+        if record["dataset_id"] != dataset_id or record["output_sha256"] != output_sha256:
+            raise StorageError("UUID یا SHA-256 نسخهٔ پردازش با ورودی تحلیلی صریح تطابق ندارد.")
+        parent = self.catalog.require(dataset_id)
+        config = json.loads(record["configuration_json"])
+        original_columns = json.loads(parent["metadata_json"])["original_columns"]
+        features = managed_features(pd.DataFrame(columns=original_columns), parent["source_type"], config.get("derived_features"))
+        frame = self.load(run_id)
+        try:
+            require_consistent_features(frame, source_type=parent["source_type"],
+                mapping=json.loads(parent["column_mapping_json"]), units=config.get("units"),
+                column_units=config.get("column_units"), features=features, required_features=required_features)
+        except ValueError as exc:
+            raise StorageError(str(exc)) from exc
+        return frame.copy(deep=True)
+
+    def consistency(self, dataset_id):
+        """Read-only inventory, including directories left by interrupted publish."""
+        self.catalog.require(dataset_id)
+        records = self.list(dataset_id)
+        registered = {r["id"] for r in records}
+        invalid = []
+        for record in records:
+            try:
+                self.verify(record["id"])
+            except (StorageError, OSError):
+                invalid.append(record["id"])
+        root = self.path(dataset_id, "00000000-0000-0000-0000-000000000000").parent
+        unregistered = []
+        if root.exists():
+            for path in root.iterdir():
+                if path.name not in registered:
+                    unregistered.append(path.name)
+        return {"read_only": True, "registered_runs": len(records), "invalid_run_ids": invalid,
+                "unregistered_processing_directories": sorted(unregistered),
+                "guidance": "ابتدا از SQLite و پوشه‌ها نسخهٔ پشتیبان بگیرید؛ پوشه‌های ثبت‌نشده ممکن است حاصل قطع انتشار باشند. با فهرست preprocessing_runs و هش‌ها بررسی دستی کنید. هیچ پوشه‌ای خودکار فعال، ثبت یا حذف نمی‌شود."}

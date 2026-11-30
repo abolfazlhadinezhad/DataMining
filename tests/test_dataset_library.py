@@ -354,7 +354,9 @@ class LibraryServiceTests(unittest.TestCase):
         service.activate(first["id"], state)
         self.catalog.storage.managed_file(first["id"], "canonical.csv").unlink()
         self.assertIsNone(service.load_active(state))
-        self.assertIsNone(self.catalog.repository.active_id())
+        # Loading is read-only: a stale session must not clear a durable
+        # preference another session may own. Deliberate selection is separate.
+        self.assertEqual(self.catalog.repository.active_id(), first["id"])
 
 
 class LibraryPageTests(unittest.TestCase):

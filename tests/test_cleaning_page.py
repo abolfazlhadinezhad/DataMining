@@ -10,6 +10,7 @@ from streamlit.testing.v1 import AppTest
 from src.data.nhanes_loader import PROJECT_ROOT
 from src.storage.catalog import DatasetCatalogService
 from src.storage.processing import ProcessingRunService
+from src.storage.active import ActiveDatasetService
 from test_dataset_library import synthetic_current
 
 
@@ -66,6 +67,23 @@ class CleaningPageTests(unittest.TestCase):
         self.assertIn(prefix + "_preview", page.session_state)
         page.number_input(key=prefix + "_threshold").set_value(40.).run()
         self.assertNotIn(prefix + "_preview", page.session_state)
+
+    def test_corrupt_active_run_shows_error_and_requires_deliberate_original_selection(self):
+        record = self.catalog.save(synthetic_current(), "Software test")
+        runs = ProcessingRunService(self.catalog)
+        _, checksum = runs.preview(record["id"], {})
+        run = runs.save(record["id"], "Corruption regression", {}, confirmed=True, expected_output_sha256=checksum)
+        service, state = ActiveDatasetService(self.catalog), {}
+        service.activate(record["id"], state)
+        service.activate_processing(run["id"], state)
+        runs.path(record["id"], run["id"], "cleaned.csv").unlink()
+        page = self.page()
+        self.assertFalse(page.exception)
+        self.assertTrue(page.error)
+        self.assertEqual(self.catalog.repository.active_run_id(), run["id"])
+        page.button(key="clean_" + record["id"] + "_original").click().run()
+        self.assertFalse(page.exception)
+        self.assertIsNone(self.catalog.repository.active_run_id())
 
 
 if __name__ == "__main__":

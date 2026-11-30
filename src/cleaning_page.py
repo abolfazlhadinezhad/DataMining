@@ -12,10 +12,11 @@ from .data.cleaning.pipeline import CleaningError, quality_report, validate_conf
 from .data.dataset_validation import numeric_series
 from .data.schema import SCHEMA, describe_selection
 from .data.validation import unit_metadata
+from .data.column_roles import column_roles
 from .library_page import SOURCE_LABELS, STORAGE_EXCEPTIONS, show_storage_error
 from .storage import get_catalog
 from .storage.active import ActiveDatasetService
-from .storage.files import digest_bytes, json_text
+from .storage.files import StorageError, digest_bytes, json_text
 from .storage.processing import ProcessingRunService
 
 try:
@@ -71,7 +72,16 @@ def comparison(report):
     with st.expander("نوع ستون‌ها و جزئیات عملیات"):
         st.dataframe(pd.DataFrame(types), hide_index=True, width="stretch")
         st.json(report["operations"], expanded=False)
-    if not any(op["changed"] for op in report["operations"]):
+    initial_changes = sum(len(s["changed_original_positions"]) for s in report.get("initial_derived_reconciliation", {}).get("features", {}).values())
+    if initial_changes:
+        st.warning(f"پیش از عملیات، {initial_changes} سلول مشتق‌شدهٔ ناسازگار یا نامعتبر روی کپی کاری باز‌محاسبه یا ناموجود شد؛ دادهٔ اصلی تغییر نکرد.")
+    derived = report["after"].get("derived_consistency")
+    if derived and not derived["analytical_ready"]:
+        st.warning("بعضی متغیرهای مشتق‌شده به دلیل نبود وابستگی یا واحد معتبر در دسترس نیستند؛ فعال‌سازی تحلیلی آن‌ها مسدود است.")
+    if derived:
+        with st.expander("وضعیت سازگاری هفت متغیر مشتق‌شده"):
+            st.json(derived)
+    if not initial_changes and not any(op["changed"] for op in report["operations"]):
         st.info("عملیات انتخاب‌شده تغییری در داده‌ها ایجاد نکرده است.")
     st.caption("تغییر تعداد گمشدگی یا پرچم‌ها به‌تنهایی نشانهٔ بهبود کیفیت پژوهش نیست. حدود IQR در هر سمت از همان داده محاسبه می‌شوند و ممکن است تغییر کنند.")
 
@@ -122,6 +132,9 @@ def render_quality(frame, report, key):
             st.warning("فیلدهای ضروری ناموجود: " + "، ".join(validation["missing_required_fields"]))
         if validation["unconfirmed_units"]:
             st.warning("واحدهای تأییدنشده: " + "، ".join(validation["unconfirmed_units"]) + "؛ تبدیل واحد انجام نمی‌شود.")
+        if validation.get("unperformed_checks"):
+            st.warning("مقایسهٔ برخی جفت خوانش‌ها به دلیل واحد نامشخص یا ناسازگار انجام نشد؛ نبود پرچم به معنی تأیید سازگاری نیست.")
+            st.json(validation["unperformed_checks"], expanded=False)
         st.write("ستون‌های دارای نوع غیرمنتظره", validation["unexpected_types"])
         st.json(validation["units"], expanded=False)
         st.dataframe(pd.DataFrame([{k: i[k] for k in ("code", "column", "severity", "count", "rationale")} for i in validation["issues"]]), hide_index=True, width="stretch")
@@ -152,9 +165,13 @@ def render_quality(frame, report, key):
 
 
 def configuration_controls(frame, mapping, source_type, prefix, threshold, multiplier):
-    numeric = [c for c in frame if pd.api.types.is_numeric_dtype(frame[c]) and not pd.api.types.is_bool_dtype(frame[c])]
-    categorical = [c for c in frame if c not in numeric]
+    roles = column_roles(frame, mapping)
+    numeric = [c for c in frame if pd.api.types.is_numeric_dtype(frame[c]) and not pd.api.types.is_bool_dtype(frame[c]) and roles[c]["role"] in {"continuous", "unclassified_numeric"}]
+    categorical = [c for c in frame if roles[c]["role"] == "categorical"]
     config = {"schema_version": 1, "operations": [], "missing_threshold": threshold, "iqr_multiplier": multiplier}
+    with st.expander("نقش علمی ستون‌ها؛ مستقل از نوع ذخیره‌سازی"):
+        st.dataframe(pd.DataFrame([{"ستون": c, "نقش": m["role"], "مبنای تعیین نقش": m["basis"]} for c, m in roles.items()]), hide_index=True, width="stretch")
+        st.caption("شناسه، کد دسته‌ای، وزن و طراحی پیمایش اندازه‌گیری پیوسته نیستند. ستون عددی ناشناخته به‌صورت پیش‌فرض وارد IQR نمی‌شود؛ انتخاب صریح یا اعلام نقش در JSON لازم است.")
     with st.expander("بررسی و تأیید واحدهای اندازه‌گیری"):
         units = unit_metadata(mapping, source_type)
         for field, item in units.items():
@@ -169,6 +186,7 @@ def configuration_controls(frame, mapping, source_type, prefix, threshold, multi
     extra_protected = st.multiselect("ستون‌های دیگر با گمشدگی ساختاری؛ جلوگیری از جای‌گذاری", list(frame), key=prefix + "_protected")
     config["protected_columns"] = extra_protected
     protected = protected_columns(frame, mapping, extra_protected)
+    protected |= {c for c, m in roles.items() if m["role"] in {"identifier", "survey_design", "survey_weight", "count"}}
     order = st.multiselect("عملیات و ترتیب اجرا؛ ترتیب انتخاب حفظ می‌شود", list(OP_LABELS), format_func=OP_LABELS.get, key=prefix + "_order")
     for kind in order:
         with st.container(border=True):
@@ -183,6 +201,8 @@ def configuration_controls(frame, mapping, source_type, prefix, threshold, multi
                     op["confirm_medical_risk"] = st.checkbox("خطر پژوهشی این جای‌گذاری را بررسی و تأیید می‌کنم.", key=prefix + "_impute_confirm")
                 if strategy != "keep":
                     op["columns"] = st.multiselect("ستون‌های عملیات گمشدگی", choices, key=prefix + "_missing_columns_" + strategy)
+                    if strategy == "drop_rows" and protected_columns(frame, mapping, extra_protected).intersection(op["columns"]):
+                        st.warning("حذف ردیف بر پایهٔ گمشدگی ساختاری می‌تواند سوگیری انتخاب ایجاد کند؛ الگوی پرش پرسش‌نامه را بازبینی کنید. گمشده به معنی خیر نیست.")
                 if strategy == "drop_columns":
                     op["threshold"] = st.number_input("حذف فقط در صورت درصد گمشدگی بیشتر از", 0.0, 100.0, threshold, key=prefix + "_drop_threshold")
                 if strategy == "constant":
@@ -210,13 +230,18 @@ def configuration_controls(frame, mapping, source_type, prefix, threshold, multi
                     op["confirmed"] = st.checkbox("حذف ردیف‌های پرچم‌خورده را پس از بازبینی علمی تأیید می‌کنم.", key=prefix + "_outlier_confirm")
             config["operations"].append(op)
     if st.checkbox("ویرایش پیشرفتهٔ پیکربندی JSON و ترتیب عملیات", key=prefix + "_advanced"):
-        st.caption("برای عملیات تکرارشونده، numeric_columns، outlier_columns و technical_ranges از JSON استفاده کنید. بازهٔ فنی به min/max، rationale و unit تأییدشده نیاز دارد. تبدیل واحد در این فاز انجام نمی‌شود.")
+        st.caption("برای نقش‌ها، واحد هر ستون و جفت خوانش‌ها از column_roles، column_units و measurement_pairs در JSON استفاده کنید. numeric_columns، outlier_columns و technical_ranges نیز پشتیبانی می‌شوند. واحد نامشخص یا متفاوت مقایسه نمی‌شود؛ تبدیل واحد انجام نمی‌شود.")
         config = json.loads(st.text_area("پیکربندی کامل", json_text(config), height=280, key=prefix + "_config_json"))
     return validate_configuration(config)
 
 
 def history(runs, identifier, active, prefix):
     st.header("تاریخچهٔ پردازش")
+    with st.expander("بررسی فقط‌خواندنی یکپارچگی اجراها و پوشه‌های ثبت‌نشده"):
+        if st.button("بررسی پوشه‌های پردازش", key=prefix + "_processing_consistency"):
+            result = runs.consistency(identifier)
+            st.json(result)
+            st.info(result["guidance"])
     records = runs.list(identifier)
     if not records:
         st.info("هنوز اجرای ذخیره‌شده‌ای برای این دیتاست وجود ندارد.")
@@ -267,7 +292,13 @@ def render_cleaning_page():
         if current != selected:
             active.activate(selected, st.session_state)
         record = catalog.verify(selected)
-        active.load_working(st.session_state)
+        try:
+            active.load_working(st.session_state)
+        except StorageError as exc:
+            st.error(str(exc))
+            st.warning("نسخهٔ تحلیلی دیگری خودکار جایگزین نشد. برای بازگشت، دکمهٔ انتخاب نسخهٔ اصلی را صریح بزنید.")
+        if st.session_state.get("active_selection_warning"):
+            st.warning(st.session_state["active_selection_warning"])
         prefix = "clean_" + selected
         st.header("دیتاست فعال و منبع پردازش")
         st.write(record["name"])
@@ -292,7 +323,7 @@ def render_cleaning_page():
         quality_area = st.container()
         st.header("پیکربندی خط لولهٔ پاک‌سازی")
         if record["is_builtin"]:
-            st.warning("ستون‌های مشتق‌شدهٔ موجود از فاز ۲ حفظ می‌شوند و پس از تغییر یا حذف خوانش‌های مبدأ، خودکار باز‌محاسبه نمی‌شوند. پیش از تحلیل، سازگاری متغیرهای مشتق‌شده با ورودی‌های تغییرکرده را بررسی کنید.")
+            st.info("هفت متغیر عددی مشتق‌شده با فرمول دقیق فاز ۲ روی کپی کاری باز‌محاسبه می‌شوند. حذف وابستگی، متغیر مربوط را ناموجود می‌کند و فعال‌سازی تحلیلی ناسازگار مسدود می‌شود.")
         try:
             config = configuration_controls(frame, mapping, record["source_type"], prefix, threshold, multiplier)
         except (ValueError, TypeError) as exc:
@@ -323,6 +354,7 @@ def render_cleaning_page():
             st.caption("دیتاست منبع: " + record["name"])
             comparison(preview["result"].report)
             summary = [{"مرحله": op["step"], "عملیات": OP_LABELS[op["operation"]["type"]], "تغییر داده": "بله" if op["changed"] else "خیر", "سلول درگیر": op.get("affected_cells", 0),
+                        "سلول مشتق باز‌محاسبه‌شده": op.get("derived_affected_cells", 0),
                         "ردیف درگیر": len(op.get("removed_positions", op.get("affected_positions", [])))} for op in preview["result"].report["operations"]]
             st.dataframe(pd.DataFrame(summary), hide_index=True, width="stretch")
             st.dataframe(preview["result"].frame.head(100), width="stretch")
