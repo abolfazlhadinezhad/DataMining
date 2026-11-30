@@ -317,6 +317,34 @@ Screenshots use an explicitly labeled **synthetic software fixture**:
 [missingness chart](docs/screenshots/phase5-missingness.png), and
 [mobile](docs/screenshots/phase5-mobile.png).
 
+### Phase 5 independent-audit remediation
+
+The Astra findings are addressed by engine version 2; configuration/database row
+schema remains version 1. Existing Phase 2 measurement features are reconciled
+with their original formulas after source changes. Removed/incompatible
+dependencies become unavailable and block required analytical activation;
+historical stale runs remain immutable and cannot bypass fresh consistency checks.
+
+Each analytical input now has an explicit dataset UUID, processing-run UUID
+(or deliberate original selection), and verified output SHA-256. Sessions retain
+their own references; revision-checked preference writes prevent stale sessions
+from overwriting newer selections. Corrupt processed inputs raise an error and
+never silently fall back to originals.
+
+Scientific column roles protect identifiers from imputation and exclude numeric
+category codes, survey weights/design and unknown numeric fields from default
+IQR. Overview/operation screening share exact column/multiplier selection.
+Nullable numeric masks are safe. Pressure comparisons require confirmed matching
+units and inspect individual paired readings; unknown/mixed units are reported
+as checks not performed. Read-only processing consistency reports identify orphan
+directories; row audits distinguish intermediate and original positions.
+
+Run `python scripts/verify_phase5_remediation.py` for independent NumPy NHANES
+references and isolated save/activate/restart checks. See the updated
+[cleaning guide](docs/data_cleaning_guide.md) and
+[verification report](docs/phase5_verification.md) for per-finding regressions,
+separate committed/local test results, integrity checks and limitations.
+
 ## Future expansion (not implemented)
 
 Later phases may add scaling/encoding, statistical analysis, correlation

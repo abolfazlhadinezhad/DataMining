@@ -49,6 +49,14 @@ the most frequent value and frequency, category counts and up to ten top categor
 Numeric-coded categories remain numeric in the dtype counts; this is not a claim
 that questionnaire, sex, race or survey-design codes are continuous measurements.
 
+**Astra remediation:** `column_roles.py` distinguishes `identifier`, `continuous`,
+`categorical`, `questionnaire`, `survey_design`, `survey_weight`, `count`,
+`unclassified_numeric` and `other`. Profiles include both role and dtype.
+Unknown numeric columns are excluded from automatic IQR until explicitly
+selected or declared continuous in `column_roles`. Known IDs, category codes,
+questionnaire fields, survey design/weights and reading counts cannot be
+reclassified as continuous to bypass safeguards.
+
 Column hashes narrow candidate pairs before exact duplicate-column comparison.
 Shared missingness is a review prompt, not proof of a missingness mechanism.
 Profiling does not establish MCAR, MAR or MNAR and does not run hypothesis tests.
@@ -76,12 +84,21 @@ missing because there is no observed estimate. Tied modes use the first
 Pandas-sorted mode reproducibly. Non-numeric constants cannot be placed into numeric
 columns; integers may explicitly become nullable floating types for fractional fills.
 
+Participant IDs (`SEQN`, identifier aliases and explicitly mapped custom IDs)
+reject mean, median, mode **and constant imputation**. This prevents fractional or
+invented IDs and preserves leading zeros. Survey design, weights and reading
+counts also reject imputation. Numeric categories cannot receive mean/median;
+categorical mode is an explicit option for nonprotected categories. Nullable
+`Int64`/`Float64` and `pd.NA` are supported without coercing missing masks to truth.
+
 All `BPQ*` columns, existing questionnaire indicators, mapped questionnaire fields
 and researcher-selected structural columns reject **all imputation strategies**.
 There is no override switch in this phase. They also reject invalid-value
 replacement that would collapse response distinctions. Researchers can explicitly
 exclude rows/columns, with the removal documented, but should first investigate
-questionnaire eligibility and skip logic.
+questionnaire eligibility and skip logic. Selecting structural-missingness row
+removal now displays a selection-bias warning and stores it, with the structural
+columns, in the operation audit. A skip must not be interpreted as No.
 
 The official [BPQ_L codebook](https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2021/DataFiles/BPQ_L.htm)
 documents questionnaire skip patterns and codes. Preserve Yes=1, No=2, refused=7,
@@ -115,8 +132,9 @@ inspection without changing data. It distinguishes:
   pairs, documented NHANES capture-limit violations and researcher-documented
   technical ranges. Unusual observations may be correct.
 
-Mapped reading groups are inspected as a semantic view with at least two finite
-readings, without adding or replacing any source column. Missing required mapped
+Individual pressure pairs are inspected when ordered mapped groups, numbered
+BPXO columns or explicit `measurement_pairs` identify them. This catches
+inconsistent individual readings even if averages appear consistent. Missing required mapped
 pressure fields and unexpected types are reported, including after an explicit
 column removal. Explicit invalid-to-missing replacement accepts only selected
 columns and the selected nonnumeric/infinite/negative/zero rules; review flags
@@ -124,8 +142,17 @@ alone are never converted or removed automatically.
 
 For uploads the initial unit is empty and unconfirmed. Confirming `kPa`, for
 example, records that assertion; it does **not** convert it to mmHg. This phase
-performs no unit conversion. Researchers remain responsible for confirming that
-paired variables use compatible units before interpreting consistency flags.
+performs no unit conversion. **Pressure is compared only when both units are
+confirmed and exactly compatible.** Unknown/different units generate
+`unperformed_checks` with `unknown_units`/`incompatible_units`; zero flags must
+not be interpreted as completed validation. Uploaded per-column `column_units`
+can document mixed units without comparing or converting them. NHANES column
+metadata cannot contradict its documented mapped or raw-reading units.
+
+An explicit pair can be declared as
+`measurement_pairs: [{"systolic": "visit1_sy", "diastolic": "visit1_di"}]`, with
+each entry in `column_units` containing `unit`, `confirmed`, and optional
+`source`. A mmHg/kPa pair is deliberately skipped. No conversion is inferred.
 
 The existing NHANES data dictionary and official codebooks provide mmHg for
 pressure, beats/minute for pulse, kg for weight, cm for height/waist, kg/m² for BMI
@@ -137,7 +164,8 @@ The NHANES systolic capture ceiling of 300 mmHg is a documented recording check,
 not a clinical diagnostic cutoff and not a blanket limit for custom data.
 
 The advanced JSON editor supports `numeric_columns`, `protected_columns`,
-`outlier_columns`, and `technical_ranges`. Every technical range needs at least
+`outlier_columns`, `column_roles`, `column_units`, `measurement_pairs`, and
+`technical_ranges`. Every technical range needs at least
 one `min`/`max`, a nonempty `rationale` and a `unit` matching that mapped field's
 confirmed unit metadata. No custom clinical ranges are supplied by the app.
 
@@ -151,10 +179,18 @@ quartile can be flagged; this is especially important for coded variables.
 
 The report includes original values, row positions, columns, bounds, cell counts,
 affected row counts and percentages. The box plot uses the selected multiplier.
-Default overview screening excludes participant IDs, questionnaire fields,
-known categorical survey codes and reading-count variables. Explicitly choosing
-an identifier or a category code for numeric screening requires scientific care;
-its numerical encoding does not make it a continuous measurement.
+Default screening excludes participant IDs, questionnaires, numeric-coded
+gender/race, survey design, **survey weights**, reading counts and unclassified
+numeric columns. Explicit IQR requests for protected noncontinuous roles are
+rejected. Unclassified numeric measurements require explicit selection or a
+reviewed role declaration.
+
+Profiling and operations share one selector and screening function. The overview
+uses the first configured IQR operation's columns/multiplier, or global defaults
+when none is configured. Every operation records its exact columns, multiplier,
+bounds and row/cell sets on its own input. Later operations may have changed
+inputs or explicitly different parameters; the audit identifies them. A default
+flag-only operation and the overview on the same input have identical row sets.
 
 Flagging leaves the table and original values unchanged. Row removal is optional
 and requires an explicitly confirmed operation. Outliers are not diagnoses,
@@ -205,10 +241,51 @@ Pandas and engine versions are recorded. Identical input, configuration and engi
 produce the same values and deterministic internal CSV checksum; UUIDs/timestamps
 identify each independently saved run.
 
-**Existing Phase 2 derived fields are retained, not recalculated.** If a researcher
-edits a reading or removes an input column, previously derived means/indicators
-may no longer describe the modified inputs. The UI and report warn about this.
-Phase 5 adds no feature engineering or automatic recomputation.
+`input_original_row_positions` maps each step input to the original source.
+`removed_input_positions` and `removed_original_positions` distinguish the two
+spaces. IQR flags include `input_position` and `original_position`; validation
+issues include `position_space` and `original_positions`. Legacy
+`removed_positions` remains an original-position alias; legacy IQR `position`
+and `positions` refer to operation-input positions.
+
+### Derived measurement dependencies (Astra C1)
+
+Engine **version 2** reconciles existing Phase 2 measurement features before the
+first operation and after every operation. Configuration and database row schema
+remain version 1; the engine version is separately recorded. Exact formulas have
+one implementation, `calculate_measurement_features`, also used by Phase 2:
+
+| Existing feature | Dependency / exact rule |
+| --- | --- |
+| avg_systolic | BPXOSY1–3; mean of finite positive readings when at least two exist |
+| avg_diastolic | BPXODI1–3; same mean rule |
+| avg_pulse | BPXOPLS1–3; same mean rule |
+| pulse_pressure | avg_systolic − avg_diastolic |
+| mean_arterial_pressure | (avg_systolic + 2 × avg_diastolic) / 3 |
+| bp_readings_count | Number of occasions with both finite positive systolic and diastolic |
+| pulse_readings_count | Number of finite positive pulse readings |
+
+This maintains existing features and introduces no new modeling feature. All
+seven are managed for NHANES; uploaded NHANES-shaped tables with existing
+features/raw readings are tracked too. Optional `derived_features` adds members
+of this fixed registry, never disables known dependencies. The original column
+registry freezes that contract through saving/reload, even if all raw columns
+are explicitly removed.
+
+A removed required source/intermediate column makes affected retained features
+NA and `unavailable`, propagating through the dependency graph. Removed features
+are not silently recreated. Unknown/incompatible source units or a contradictory
+declared result unit also prevent a valid derived result. Missing observations
+within a complete schema still follow the exact Phase 2 minimum-reading rules.
+
+The audit records initial and per-operation corrections with original positions,
+final consistency and units. Float consistency uses `rtol=1e-14, atol=0` for
+historical CSV round trips; counts are exact. Reconciliation records every exact
+change, including smaller serialization differences. Originals/history are never
+rewritten. Legacy stale runs remain inspectable/exportable but analytical
+activation is blocked; create a new verified run to correct them. All managed
+features are required by default. Callers may explicitly declare a
+`required_features` subset, checked on every analytical load.
 
 ## Persistence, history and active analytical data
 
@@ -250,7 +327,10 @@ unregistered directory; it is never automatically treated as a valid run or
 activated. Back up SQLite and the full dataset folders together. Inspect such
 directories manually against `preprocessing_runs` after a backup; no auto-delete or
 automatic recovery is provided. File/directory durability under sudden power loss
-also depends on the filesystem and host.
+also depends on the filesystem and host. `ProcessingRunService.consistency(id)`
+and the history page now provide a read-only inventory of registered/corrupt runs
+and unregistered processing directories. Unknown directories are not traversed,
+adopted, activated or deleted; the report includes safe backup/recovery guidance.
 
 Read/export/activation verify the source and all artifact checksums. Historical
 rows reject SQL UPDATE/DELETE. Source datasets with processing history cannot be
@@ -261,10 +341,19 @@ administrators can still modify files externally; checksums detect that conditio
 `app_settings.active_dataset_id` continues identifying the original dataset.
 `active_processing_run_id` stores the selected successful run separately. Cross-
 dataset activation is rejected; switching the active parent clears its run.
-A missing/corrupt processed selection falls back to the verified full original,
-clearing only the invalid processed reference. Invalid original references clear
-the active selection. These remain installation-wide local preferences, not
-authenticated per-user settings.
+A missing/corrupt processed selection raises an explicit error. It never falls
+back to another analytical version. Returning to the original requires a
+deliberate action, available on the cleaning page even after a processing error.
+
+Each ongoing session binds its own dataset/run/SHA reference once. It never
+adopts another session's selection during loading. Durable preferences are only
+initial defaults for fresh sessions; atomic `active_selection_revision`
+compare-and-swap prevents an old session from clearing/replacing a newer
+preference. A stale session's deliberate choice remains local with a warning.
+Loading and error handling never change durable preferences. This is isolation
+of analytical input selection, not user authentication or access control. An
+existing cleared session stays unbound until deliberate selection; clearing it
+does not turn its next read into a fresh-session restore of another input.
 
 Future analytical pages should use:
 
@@ -274,6 +363,20 @@ from src.storage.active import ActiveDatasetService
 
 frame = ActiveDatasetService(get_catalog()).load_working(st.session_state)
 ```
+
+For a reproducible, explicit analytical contract:
+
+```python
+service = ActiveDatasetService(get_catalog())
+reference = service.get_reference(st.session_state)
+# Immutable AnalyticalInputReference(dataset_id, processing_run_id, output_sha256)
+frame = service.load_input(reference, required_features=["avg_systolic", "avg_diastolic"])
+```
+
+Every load verifies parent/run UUIDs, the output SHA-256, artifact integrity and
+required derived-feature consistency. For an original uploaded table, the SHA
+identifies its verified full-table snapshot; for NHANES it identifies the source
+CSV. It cannot silently substitute another version after failure.
 
 `load_working` returns an independent full-column DataFrame for the selected run
 or original. The existing `load_active` method remains the Phase 4 canonical view
@@ -314,6 +417,7 @@ new feature, correlation, hypothesis test, model or diagnosis is implemented.
 .venv\Scripts\python.exe -m pip check
 .venv\Scripts\python.exe -m compileall -q app.py src pages scripts tests
 .venv\Scripts\python.exe scripts/verify_phase5.py
+.venv\Scripts\python.exe scripts/verify_phase5_remediation.py
 # Optional development-only Chrome QA (not a runtime dependency):
 .venv\Scripts\python.exe -m pip install playwright
 .venv\Scripts\python.exe scripts/verify_phase5_browser.py
