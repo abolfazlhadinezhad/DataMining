@@ -6,8 +6,11 @@ from ..validation import validate_dataframe
 from .missing_values import protected_columns
 
 
-def handle_invalid(frame, operation, mapping=None, *, protected=(), **validation_options):
+def handle_invalid(frame, operation, mapping=None, *, protected=(), original_positions=None, **validation_options):
     report = validate_dataframe(frame, mapping, **validation_options)
+    for issue in report["issues"]:
+        issue["position_space"] = "operation_input"
+        issue["original_positions"] = [original_positions[p] for p in issue["positions"]] if original_positions is not None else None
     action = operation.get("action", "flag")
     if action == "flag":
         return frame.copy(deep=True), {"affected_cells": 0, "validation": report}
@@ -28,4 +31,4 @@ def handle_invalid(frame, operation, mapping=None, *, protected=(), **validation
             result[column] = result[column].astype("Int64")
         result.loc[result.index[positions], column] = pd.NA
         changed.update((int(frame.index[p]), column) for p in positions)
-    return result, {"affected_cells": len(changed), "affected_positions": sorted({p for p, _ in changed}), "changed_cells": [{"position": p, "column": c} for p, c in sorted(changed)]}
+    return result, {"affected_cells": len(changed), "affected_positions": sorted({p for p, _ in changed}), "changed_cells": [{"position": p, "original_position": p, "position_space": "original_source", "column": c} for p, c in sorted(changed)]}

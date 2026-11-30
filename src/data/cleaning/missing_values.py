@@ -7,6 +7,7 @@ import pandas as pd
 from ..nhanes_loader import QUESTIONNAIRE_FEATURES
 from ..schema import normalize_name
 from ..profiling import scalar
+from ..column_roles import column_roles
 
 
 def protected_columns(frame, mapping=None, extra=()):
@@ -19,7 +20,7 @@ def protected_columns(frame, mapping=None, extra=()):
     return result | set(extra)
 
 
-def handle_missing(frame, operation, mapping=None, protected=()):
+def handle_missing(frame, operation, mapping=None, protected=(), *, roles=None):
     result = frame.copy(deep=True)
     strategy = operation.get("strategy", "keep")
     if strategy == "keep":
@@ -29,7 +30,10 @@ def handle_missing(frame, operation, mapping=None, protected=()):
         raise ValueError("ستون‌های عملیات گمشدگی را صریح انتخاب کنید.")
     if strategy == "drop_rows":
         mask = frame[columns].isna().any(axis=1)
-        return result.loc[~mask].copy(), {"removed_positions": frame.index[mask].tolist(), "affected_cells": int(mask.sum() * len(frame.columns))}
+        structural = sorted(protected_columns(frame, mapping, protected).intersection(columns))
+        return result.loc[~mask].copy(), {"removed_positions": frame.index[mask].tolist(), "affected_cells": int(mask.sum() * len(frame.columns)),
+            "warnings": ["حذف بر پایهٔ گمشدگی ساختاری پرسش‌نامه می‌تواند افراد واجد شرایط متفاوت را حذف و سوگیری انتخاب ایجاد کند؛ گمشده به معنی خیر نیست." ] if structural else [],
+            "structural_missingness_columns": structural}
     if strategy == "drop_columns":
         threshold = operation.get("threshold", 50)
         if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not math.isfinite(threshold) or not 0 <= threshold <= 100:
@@ -40,6 +44,11 @@ def handle_missing(frame, operation, mapping=None, protected=()):
         return result.drop(columns=removed), {"removed_columns": removed, "affected_cells": len(frame) * len(removed), "affected_positions": frame.index.tolist() if removed else []}
     if strategy not in {"mean", "median", "mode", "constant"}:
         raise ValueError("راهبرد گمشدگی ناشناخته است.")
+    metadata = column_roles(frame, mapping, roles)
+    if any(metadata[c]["role"] in {"identifier", "survey_design", "survey_weight", "count"} for c in columns):
+        raise ValueError("جای‌گذاری شناسه، وزن یا متغیر طراحی پیمایش و شمارنده مجاز نیست؛ شناسه نباید کسری شود.")
+    if strategy in {"mean", "median"} and any(metadata[c]["role"] not in {"continuous", "unclassified_numeric"} for c in columns):
+        raise ValueError("کد دسته‌ای اندازه‌گیری پیوسته نیست؛ جای‌گذاری آماری عددی مجاز نیست.")
     if protected_columns(frame, mapping, protected).intersection(columns):
         raise ValueError("جای‌گذاری در متغیرهای پرسش‌نامه یا گمشدگی ساختاری محافظت‌شده مجاز نیست؛ کدهای پاسخ باید حفظ شوند.")
     if operation.get("confirm_medical_risk") is not True:
@@ -54,7 +63,7 @@ def handle_missing(frame, operation, mapping=None, protected=()):
             finite = series.where(~series.isin([float("inf"), float("-inf")]))
             value = getattr(finite, strategy)()
         elif strategy == "mode":
-            if pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series):
+            if pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series) and metadata[column]["role"] != "categorical":
                 raise ValueError("نما فقط برای ستون دسته‌ای مجاز است.")
             modes = series.mode(dropna=True)
             value = modes.iloc[0] if len(modes) else None

@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from .dataset_validation import numeric_series, quality_summary
+from .column_roles import column_roles
 
 
 def scalar(value):
@@ -48,7 +49,7 @@ def matching_columns(frame, *, missing_only=False):
     return [group for group in groups if len(group) > 1]
 
 
-def profile_dataframe(frame, *, missing_threshold=50.0, top_n=10):
+def profile_dataframe(frame, *, missing_threshold=50.0, top_n=10, mapping=None, roles=None):
     check_frame(frame)
     if not 0 <= missing_threshold <= 100 or not 1 <= top_n <= 50:
         raise ValueError("آستانهٔ گمشدگی یا تعداد گروه‌ها معتبر نیست.")
@@ -57,10 +58,11 @@ def profile_dataframe(frame, *, missing_threshold=50.0, top_n=10):
     missing = int(frame.isna().sum().sum())
     overview.update(missing_cells=missing, missing_percent=100 * missing / frame.size if frame.size else 0.0)
     columns = []
+    role_metadata = column_roles(frame, mapping, roles)
     for name in frame:
         series = frame[name]
         counts = series.value_counts(dropna=True)
-        item = {"column": name, "dtype": str(series.dtype), "non_null": int(series.count()),
+        item = {"column": name, "dtype": str(series.dtype), "role": role_metadata[name]["role"], "non_null": int(series.count()),
                 "missing": int(series.isna().sum()), "missing_percent": 100 * float(series.isna().mean()) if len(frame) else 0.0,
                 "distinct_values": int(series.nunique(dropna=True)),
                 "unique_values": int((counts == 1).sum())}
@@ -82,7 +84,7 @@ def profile_dataframe(frame, *, missing_threshold=50.0, top_n=10):
                     constant_columns=[c["column"] for c in columns if c["distinct_values"] == 1],
                     high_missingness_columns=[c["column"] for c in columns if c["missing_percent"] > missing_threshold])
     distribution = frame.isna().sum(axis=1).value_counts().sort_index()
-    return {"overview": overview, "columns": columns,
+    return {"overview": overview, "columns": columns, "column_roles": role_metadata,
             "potentially_duplicated_columns": matching_columns(frame),
             "shared_missingness_patterns": matching_columns(frame, missing_only=True),
             "missingness_distribution": [{"missing_columns": int(k), "rows": int(v)} for k, v in distribution.items()],

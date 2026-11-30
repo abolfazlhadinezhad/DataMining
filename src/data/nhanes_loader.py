@@ -241,7 +241,7 @@ def merge_sources(sources: dict[str, pd.DataFrame]) -> tuple[pd.DataFrame, list[
 
 def valid_readings(frame: pd.DataFrame, prefix: str) -> pd.DataFrame:
     """Only finite positive numeric readings; no statistical outlier trimming."""
-    readings = frame[[f"{prefix}{number}" for number in (1, 2, 3)]]
+    readings = frame[[f"{prefix}{number}" for number in (1, 2, 3)]].apply(pd.to_numeric, errors="coerce").astype("float64")
     return readings.where(np.isfinite(readings) & (readings > 0))
 
 
@@ -259,8 +259,20 @@ def recode_questionnaire(series: pd.Series) -> pd.Series:
     return series.map({1: 1.0, 2: 2.0, 7: np.nan, 9: np.nan}).astype(float)
 
 
-def add_derived_features(frame: pd.DataFrame) -> pd.DataFrame:
-    result = frame.copy()
+MEASUREMENT_DEPENDENCIES = {
+    "avg_systolic": tuple(f"BPXOSY{i}" for i in (1, 2, 3)),
+    "avg_diastolic": tuple(f"BPXODI{i}" for i in (1, 2, 3)),
+    "avg_pulse": tuple(f"BPXOPLS{i}" for i in (1, 2, 3)),
+    "pulse_pressure": ("avg_systolic", "avg_diastolic"),
+    "mean_arterial_pressure": ("avg_systolic", "avg_diastolic"),
+    "bp_readings_count": tuple(f"BPXO{kind}{i}" for kind in ("SY", "DI") for i in (1, 2, 3)),
+    "pulse_readings_count": tuple(f"BPXOPLS{i}" for i in (1, 2, 3)),
+}
+
+
+def calculate_measurement_features(frame: pd.DataFrame) -> pd.DataFrame:
+    """Single source of the exact seven Phase 2 numerical formulas."""
+    result = pd.DataFrame(index=frame.index)
     groups = {name: valid_readings(frame, prefix) for name, prefix in (("systolic", "BPXOSY"), ("diastolic", "BPXODI"), ("pulse", "BPXOPLS"))}
     for name, prefix in (("systolic", "BPXOSY"), ("diastolic", "BPXODI"), ("pulse", "BPXOPLS")):
         result[f"avg_{name}"] = average_readings(frame, prefix)
@@ -269,6 +281,13 @@ def add_derived_features(frame: pd.DataFrame) -> pd.DataFrame:
     # A BP reading is a complete same-occasion systolic/diastolic pair.
     result["bp_readings_count"] = (groups["systolic"].notna().to_numpy() & groups["diastolic"].notna().to_numpy()).sum(axis=1)
     result["pulse_readings_count"] = groups["pulse"].count(axis=1)
+    return result
+
+
+def add_derived_features(frame: pd.DataFrame) -> pd.DataFrame:
+    result = frame.copy()
+    for column, values in calculate_measurement_features(frame).items():
+        result[column] = values
     for feature, original in QUESTIONNAIRE_FEATURES.items():
         result[feature] = recode_questionnaire(result[original])
     return result

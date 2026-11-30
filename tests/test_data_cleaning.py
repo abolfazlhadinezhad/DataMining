@@ -194,7 +194,8 @@ class ValidationTests(unittest.TestCase):
 
     def test_consistency_incomplete_measurements_and_required_fields(self):
         f = pd.DataFrame({"sbp": [80., np.nan, 120.], "dbp": [90., 80., np.nan]})
-        r = validate_dataframe(f, MAPPING)
+        units = {field: {"unit": "mmHg", "confirmed": True} for field in ("systolic_bp", "diastolic_bp")}
+        r = validate_dataframe(f, MAPPING, units=units)
         self.assertEqual(r["suspicious_rows"], 2)
         self.assertTrue(any(i["code"] == "missing_measurement" for i in r["issues"]))
         self.assertEqual(validate_dataframe(f, {})["missing_required_fields"], ["systolic_bp", "diastolic_bp"])
@@ -202,7 +203,8 @@ class ValidationTests(unittest.TestCase):
     def test_group_mapping_uses_readings_without_adding_columns(self):
         f = pd.DataFrame({"s1": [120.], "s2": [130.], "d1": [140.], "d2": [140.]})
         before = f.copy(deep=True)
-        r = validate_dataframe(f, {"systolic_bp": ["s1", "s2"], "diastolic_bp": ["d1", "d2"]})
+        units = {field: {"unit": "mmHg", "confirmed": True} for field in ("systolic_bp", "diastolic_bp")}
+        r = validate_dataframe(f, {"systolic_bp": ["s1", "s2"], "diastolic_bp": ["d1", "d2"]}, units=units)
         self.assertEqual(r["suspicious_rows"], 1)
         assert_frame_equal(f, before)
 
@@ -258,7 +260,7 @@ class OutlierTests(unittest.TestCase):
         self.frame = pd.DataFrame({"x": [1., 2., 2., 3., 3., 4., 100., np.nan]})
 
     def test_iqr_bounds_values_and_percentage(self):
-        r = screen_iqr(self.frame)
+        r = screen_iqr(self.frame, ["x"])
         self.assertEqual(r["positions"], [6])
         self.assertEqual(r["flagged_percent"], 12.5)
         self.assertEqual(r["flags"][0]["value"], 100)
@@ -266,7 +268,7 @@ class OutlierTests(unittest.TestCase):
         self.assertEqual(r["bounds"][0]["upper"], 5.75)
 
     def test_multiplier_changes_screening(self):
-        self.assertEqual(screen_iqr(self.frame, multiplier=100)["flagged_rows"], 0)
+        self.assertEqual(screen_iqr(self.frame, ["x"], multiplier=100)["flagged_rows"], 0)
 
     def test_default_flags_preserve_extreme_values(self):
         r, _ = handle_outliers(self.frame, {})
@@ -275,7 +277,7 @@ class OutlierTests(unittest.TestCase):
     def test_removal_requires_explicit_confirmation(self):
         with self.assertRaises(ValueError):
             handle_outliers(self.frame, {"action": "remove"})
-        r, audit = handle_outliers(self.frame, {"action": "remove", "confirmed": True})
+        r, audit = handle_outliers(self.frame, {"action": "remove", "confirmed": True, "columns": ["x"]})
         self.assertEqual(len(r), 7)
         self.assertEqual(audit["removed_positions"], [6])
 

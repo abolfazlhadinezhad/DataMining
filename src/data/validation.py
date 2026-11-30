@@ -9,50 +9,18 @@ from .profiling import scalar
 from .schema import SCHEMA, READING_PREFIXES
 
 
-CDC_BASE = "https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2021/DataFiles/"
-UNITS = {"systolic_bp": "mmHg", "diastolic_bp": "mmHg", "pulse": "beats/minute",
-         "weight": "kg", "height": "cm", "bmi": "kg/m²", "waist_circumference": "cm", "age": "years"}
+from .measurement_metadata import (CDC_BASE, UNITS, source_columns, unit_metadata, validate_units, validate_unit, column_unit, compatible_units, pressure_pairs)
 
 
-def source_columns(selection):
-    return list(selection) if isinstance(selection, (tuple, list)) else [selection] if isinstance(selection, str) else []
-
-
-def unit_metadata(mapping, source_type="uploaded"):
-    """Custom data have no assumed unit. NHANES units cite released codebooks."""
-    result = {}
-    for field, unit in UNITS.items():
-        if mapping.get(field) is None:
-            continue
-        codebook = "BPXO_L" if field in {"systolic_bp", "diastolic_bp", "pulse"} else "DEMO_L" if field == "age" else "BMX_L"
-        builtin = source_type == "builtin_nhanes"
-        result[field] = {"unit": unit if builtin else "", "confirmed": builtin,
-                         "source": CDC_BASE + codebook + ".htm" if builtin else "User review required"}
-    return result
-
-
-def validate_units(mapping, units, source_type="uploaded"):
-    expected = unit_metadata(mapping, source_type)
-    if not isinstance(units, dict):
-        raise ValueError("فرادادهٔ واحدها باید یک شیء باشد.")
-    result = {}
-    for field, default in expected.items():
-        item = units.get(field, default)
-        if not isinstance(item, dict) or set(item) - {"unit", "confirmed", "source"} or not isinstance(item.get("unit", ""), str) or type(item.get("confirmed", False)) is not bool:
-            raise ValueError("ساختار واحد اندازه‌گیری معتبر نیست.")
-        if item.get("confirmed") and not item.get("unit", "").strip():
-            raise ValueError("برای تأیید واحد، نام واحد لازم است.")
-        if source_type == "builtin_nhanes" and (item.get("unit") != default["unit"] or item.get("confirmed") is not True):
-            raise ValueError("واحد مستند NHANES در این فاز قابل تبدیل نیست.")
-        result[field] = {**default, **item}
-    if set(units) - set(expected):
-        raise ValueError("واحد برای فیلد ناموجود ثبت شده است.")
-    return result
-
-
-def validate_dataframe(frame, mapping=None, *, units=None, numeric_columns=None, technical_ranges=None, source_type="uploaded"):
+def validate_dataframe(frame, mapping=None, *, units=None, numeric_columns=None, technical_ranges=None, source_type="uploaded", column_units=None, measurement_pairs=None):
     mapping = mapping or {}
     units = validate_units(mapping, units or {}, source_type)
+    column_units = column_units or {}
+    if not isinstance(column_units, dict) or any(c not in frame for c in column_units):
+        raise ValueError("ستون فرادادهٔ واحد در داده موجود نیست.")
+    for column, item in column_units.items():
+        validate_unit(item)
+        column_unit(column, mapping, units, column_units, source_type)
     numeric_columns = numeric_columns or []
     if any(c not in frame for c in numeric_columns):
         raise ValueError("ستون عددی انتخاب‌شده در جدول نیست.")
@@ -81,6 +49,11 @@ def validate_dataframe(frame, mapping=None, *, units=None, numeric_columns=None,
             positive.update(readings)
             measurements.update(readings)
     issues, invalid_cells, review_rows = [], set(), set()
+    pairs = pressure_pairs(frame, mapping, measurement_pairs)
+    for sy_column, di_column in pairs:
+        numeric.update((sy_column, di_column))
+        positive.update((sy_column, di_column))
+        measurements.update((sy_column, di_column))
 
     def add(code, column, mask, severity="integrity", rationale=""):
         positions = mask.fillna(False).to_numpy(dtype=bool).nonzero()[0].tolist()
@@ -113,16 +86,18 @@ def validate_dataframe(frame, mapping=None, *, units=None, numeric_columns=None,
             add("missing_measurement", column, series.isna(), "missing")
         if source_type == "builtin_nhanes" and (column.startswith("BPXOSY") or column in source_columns(mapping.get("systolic_bp"))):
             add("nhanes_recording_limit", column, values > 300, "review", CDC_BASE + "BPXO_L.htm: systolic capture limit 300 mmHg; not a clinical cutoff.")
-    pairs = []
-    if {"systolic_bp", "diastolic_bp"} <= semantic.keys():
-        pairs.append(("mapped_bp", semantic["systolic_bp"], semantic["diastolic_bp"]))
-    if source_type == "builtin_nhanes":
-        for i in (1, 2, 3):
-            sy, di = f"BPXOSY{i}", f"BPXODI{i}"
-            if sy in frame and di in frame:
-                pairs.append((f"reading_{i}", numeric_series(frame[sy])[0], numeric_series(frame[di])[0]))
-    for label, sy, di in pairs:
-        add("systolic_not_above_diastolic", label, sy <= di, "review", "Measurement consistency screening; verify source and units, not a diagnosis.")
+    checks, skipped = [], []
+    for sy_column, di_column in pairs:
+        metadata = [column_unit(c, mapping, units, column_units, source_type) for c in (sy_column, di_column)]
+        compatible, reason = compatible_units(metadata)
+        pair = {"systolic": sy_column, "diastolic": di_column, "units": metadata, "performed": compatible, "reason": reason}
+        checks.append(pair)
+        if not compatible:
+            skipped.append({**pair, "check": "paired_pressure_consistency"})
+            continue
+        sy, di = numeric_series(frame[sy_column])[0], numeric_series(frame[di_column])[0]
+        label = sy_column + " / " + di_column
+        add("systolic_not_above_diastolic", label, sy <= di, "review", "Same documented unit; individual paired-measurement consistency, not diagnosis.")
         add("diastolic_without_systolic", label, sy.isna() & di.notna(), "review", "Incomplete paired measurement; inspect original values.")
     for column, rule in (technical_ranges or {}).items():
         if column not in frame or not isinstance(rule, dict) or set(rule) - {"min", "max", "rationale", "unit"}:
@@ -146,5 +121,6 @@ def validate_dataframe(frame, mapping=None, *, units=None, numeric_columns=None,
         add("technical_range", column, mask, "review", rule["rationale"])
     return {"issues": issues, "invalid_cells": len(invalid_cells), "suspicious_rows": len(review_rows),
             "unexpected_types": sorted(set(unexpected)), "missing_required_fields": missing_fields,
-            "units": units, "unconfirmed_units": [f for f, m in units.items() if not m["confirmed"]],
+            "units": units, "column_units": column_units, "unconfirmed_units": [f for f, m in units.items() if not m["confirmed"]],
+            "paired_reading_checks": checks, "unperformed_checks": skipped,
             "note": "Data-integrity errors, missing measurements and unusual observations are reported separately. Values remain unchanged."}
