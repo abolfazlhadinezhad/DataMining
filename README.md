@@ -1,5 +1,11 @@
 # Blood Pressure Data Mining
 
+Phase 6 now provides the prespecified NHANES feature sets A and B, a Persian
+feature engineering page, leakage checks, and reproducible CSV bundles.
+See the [Phase 6 guide](docs/phase6_feature_guide.md) and
+[Persian completion report](docs/phase6_report_fa.md) for scientific definitions,
+executed checks, screenshots, and local output locations. Phase 7 is not started.
+
 A lightweight, web-based application for academic research on blood pressure
 datasets. The application is being developed incrementally across twenty phases.
 **Phases 1–5 are implemented: project initialization, official CDC NHANES
