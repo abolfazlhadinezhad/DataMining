@@ -1,10 +1,15 @@
 # Blood Pressure Data Mining
 
+Phase 7 adds a reproducible group train/test split and training-only sklearn
+preprocessing for the approved Phase 6 A/B datasets. See the
+[Phase 7 guide](docs/phase7_guide.md) and
+[Persian verification report](docs/phase7_report_fa.md). Phase 8 is not started.
+
 Phase 6 now provides the prespecified NHANES feature sets A and B, a Persian
 feature engineering page, leakage checks, and reproducible CSV bundles.
 See the [Phase 6 guide](docs/phase6_feature_guide.md) and
 [Persian completion report](docs/phase6_report_fa.md) for scientific definitions,
-executed checks, screenshots, and local output locations. Phase 7 is not started.
+executed checks, screenshots, and local output locations.
 
 A lightweight, web-based application for academic research on blood pressure
 datasets. The application is being developed incrementally across twenty phases.
