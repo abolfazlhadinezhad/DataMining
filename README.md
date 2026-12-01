@@ -1,9 +1,14 @@
 # Blood Pressure Data Mining
 
+Phase 9 adds Decision Tree and Random Forest regression to the existing Persian
+modeling page, with small training-only GroupKFold searches and saved Phase 7
+assignments. See the [Phase 9 guide](docs/phase9_guide.md) and
+[Persian verification report](docs/phase9_report_fa.md). Phase 10 is not started.
+
 Phase 8 trains mean-baseline, Linear Regression and Ridge models on the saved
 Phase 7 assignments, with training-only grouped Ridge cross-validation.
 See the [Phase 8 guide](docs/phase8_guide.md) and
-[Persian results report](docs/phase8_report_fa.md). Phase 9 is not started.
+[Persian results report](docs/phase8_report_fa.md).
 
 Phase 7 adds a reproducible group train/test split and training-only sklearn
 preprocessing for the approved Phase 6 A/B datasets. See the
