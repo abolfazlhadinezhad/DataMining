@@ -41,5 +41,6 @@ def render_sidebar() -> None:
         st.page_link("pages/4_Data_Cleaning.py", label="پاک‌سازی و آماده‌سازی داده‌ها")
         st.page_link("pages/5_Feature_Engineering.py", label="مهندسی و انتخاب ویژگی")
         st.page_link("pages/6_Preprocessing_Pipeline.py", label="تقسیم داده و پیش‌پردازش")
+        st.page_link("pages/7_Model_Training.py", label="آموزش مدل و ارزیابی اولیه")
         st.divider()
-        st.caption("فاز ۷ از ۲۰ · تقسیم داده و پیش‌پردازش")
+        st.caption("فاز ۸ از ۲۰ · آموزش مدل و ارزیابی اولیه")
