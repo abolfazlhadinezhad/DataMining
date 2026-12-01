@@ -43,4 +43,4 @@ def render_sidebar() -> None:
         st.page_link("pages/6_Preprocessing_Pipeline.py", label="تقسیم داده و پیش‌پردازش")
         st.page_link("pages/7_Model_Training.py", label="آموزش مدل و ارزیابی اولیه")
         st.divider()
-        st.caption("فاز ۸ از ۲۰ · آموزش مدل و ارزیابی اولیه")
+        st.caption("فاز ۹ از ۲۰ · مقایسهٔ مدل‌های خطی و درختی")

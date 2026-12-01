@@ -1,4 +1,4 @@
-"""Persian model training and descriptive evaluation for Phase 8."""
+"""Persian model training and descriptive evaluation for Phases 8–9."""
 
 import io
 import json
@@ -8,7 +8,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from .data.features import FeatureError
-from .data.modeling import MODELS, MODEL_LABELS, ModelingError
+from .data.modeling import ALL_MODELS, MODELS, MODEL_LABELS, ModelingError
 from .data.preprocessing import PreprocessingError
 from .library_page import STORAGE_EXCEPTIONS
 from .storage import get_catalog
@@ -46,7 +46,7 @@ def show_model_run(service, dataset_id, run_id):
                        y=subset.RMSE, marker_color=color)
     figure.update_layout(title="مقایسهٔ خطای مدل‌ها", yaxis_title="RMSE (mmHg)", barmode="group", height=400)
     chart(figure, "model_comparison_" + run_id)
-    with st.expander("آلفای ریج و اعتبارسنجی گروهی آموزش", expanded=True):
+    with st.expander("پارامترها و اعتبارسنجی گروهی آموزش", expanded=True):
         for name, result in report["feature_sets"].items():
             cv = result["ridge_cv"]
             if cv["best_alpha"] is not None:
@@ -54,7 +54,13 @@ def show_model_run(service, dataset_id, run_id):
                 rows = [{"آلفا": r["alpha"], "میانگین RMSE اعتبارسنجی (mmHg)": r["mean_validation_RMSE"],
                          "انحراف معیار RMSE بین foldها": r["std_validation_RMSE"]} for r in cv["results"]]
                 st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
-        st.caption("آلفا از بین ۰٫۱، ۱، ۱۰ و ۱۰۰ با کمترین میانگین RMSE در GroupKFold آموزش انتخاب شد؛ دادهٔ آزمون در انتخاب آن دخالت نداشت.")
+            for model, tree_cv in result.get("tree_cv", {}).items():
+                st.write(f"مجموعهٔ {name} · {MODEL_LABELS[model]} · {len(tree_cv['folds'])} fold گروهی آموزش")
+                st.write("پارامترهای منتخب:", tree_cv["best_parameters"])
+                rows = [{**r["parameters"], "میانگین RMSE اعتبارسنجی (mmHg)": r["mean_validation_RMSE"],
+                         "انحراف معیار RMSE بین foldها": r["std_validation_RMSE"]} for r in tree_cv["results"]]
+                st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        st.caption("انتخاب پارامترها با کمترین میانگین RMSE در GroupKFold آموزش انجام می‌شود؛ دادهٔ آزمون در انتخاب آن دخالت ندارد. برای هر fold پیش‌پردازش تازه برازش می‌شود.")
     references = report["references"]
     first = next(iter(report["feature_sets"].values()))
     st.success(f"کنترل نشت موفق: {first['train_rows']:,} ردیف آموزش و {first['test_rows']:,} آزمون از تخصیص موجود فاز ۷؛ هم‌پوشانی فرد و گروه صفر است. پیش‌پردازش هر مدل و هر fold تازه برازش شد.")
@@ -83,6 +89,18 @@ def show_model_run(service, dataset_id, run_id):
     histogram.update_layout(xaxis_title="باقیمانده = واقعی − پیش‌بینی (mmHg)", yaxis_title="تعداد", height=330)
     chart(histogram, "model_residual_" + run_id)
     st.caption("باقیماندهٔ مثبت یعنی مدل فشار را کمتر برآورد کرده است. نمودارها فقط بخش انتخاب‌شده را نشان می‌دهند.")
+    if selected[1] == "random_forest":
+        importance = report["feature_sets"][selected[0]].get("forest_importance")
+        if importance:
+            st.subheader("اهمیت ویژگی‌های جنگل تصادفی")
+            values = pd.DataFrame(importance["original_features"]).sort_values("importance")
+            figure = go.Figure(go.Bar(x=values.importance, y=values.feature, orientation="h", marker_color="#0F766E"))
+            figure.update_layout(xaxis_title="اهمیت بر اساس کاهش ناخالصی آموزش", yaxis_title="ویژگی اصلی", height=360,
+                                 xaxis_rangemode="tozero")
+            chart(figure, "forest_importance_" + run_id)
+            st.caption("اهمیت‌ها فقط از مدل برازش‌شده روی آموزش هستند؛ ستون‌های one-hot هر ویژگی جمع شده‌اند. این شاخص می‌تواند به ویژگی‌های پیوسته یا پرمقدار متمایل باشد و به همبستگی وابسته است؛ اهمیت، اثر علّی یا معیار انتخاب ویژگی نیست.")
+            with st.expander("اهمیت ستون‌های کدگذاری‌شده"):
+                st.dataframe(pd.DataFrame(importance["transformed"]), hide_index=True, width="stretch")
     with st.expander("پیش‌نمایش پیش‌بینی‌ها؛ حداکثر ۲۰ ردیف"):
         st.dataframe(selected_rows.head(20).rename(columns={"SEQN": "شناسه", "actual": "واقعی", "predicted": "پیش‌بینی", "residual": "باقیمانده"}), hide_index=True, width="stretch")
     st.subheader("دریافت نتایج")
@@ -91,13 +109,16 @@ def show_model_run(service, dataset_id, run_id):
         st.download_button(label, service.export(dataset_id, run_id, filename), file_name=f"models_{run_id}_{filename}",
                            mime="application/json" if filename.endswith("json") else "text/csv", key=run_id + filename)
     st.caption("فایل پیش‌بینی شامل شناسه، بخش، مجموعه، مدل، فشار واقعی، پیش‌بینی و باقیمانده است. پایپ‌لاین‌های برازش‌شده در پوشهٔ مستقل همین اجرا ذخیره شده‌اند.")
+    if st.button("بررسی بارگذاری مجدد مدل‌ها", key="model_reload_" + run_id):
+        loaded = service.load(dataset_id, run_id)
+        st.success(f"بارگذاری مجدد {len(loaded)} پایپ‌لاین از فایل ذخیره‌شده موفق بود؛ آموزش تکرار نشد.")
 
 
 def render_modeling_page():
     st.html('<style>[data-testid="stMainBlockContainer"] {direction: rtl; text-align: right;}</style>')
     st.title("آموزش مدل و ارزیابی اولیه")
-    st.caption("فاز ۸ از ۲۰ · مبنای میانگین، رگرسیون خطی و ریج")
-    st.info("تقسیم جدید ایجاد نمی‌شود. مدل‌ها از تخصیص‌های ذخیره‌شدهٔ فاز ۷ استفاده می‌کنند و آلفای ریج فقط در آموزش انتخاب می‌شود.")
+    st.caption("فاز ۹ از ۲۰ · مدل‌های خطی، درخت تصمیم و جنگل تصادفی")
+    st.info("تقسیم جدید ایجاد نمی‌شود. مدل‌ها از تخصیص‌های ذخیره‌شدهٔ فاز ۷ استفاده می‌کنند و پارامترها فقط با اعتبارسنجی گروهی آموزش انتخاب می‌شوند.")
     try:
         catalog = get_catalog()
         catalog.ensure_builtin()
@@ -105,7 +126,7 @@ def render_modeling_page():
         dataset_id = st.selectbox("انتخاب منبع از کتابخانه", [None, *records], key="model_dataset",
                                   format_func=lambda v: "انتخاب کنید" if v is None else records[v]["name"])
         if not dataset_id:
-            st.info("منبع و اجرای فاز ۷ را انتخاب کنید؛ برای مقایسهٔ کامل، هر دو مجموعه و هر سه مدل را نگه دارید.")
+            st.info("منبع و اجرای فاز ۷ را انتخاب کنید؛ برای مقایسهٔ کامل، هر دو مجموعه و هر پنج مدل را انتخاب کنید.")
             return
         service = ModelRunService(catalog)
         selection = st.selectbox("مجموعهٔ ویژگی برای آموزش", ["A و B", "A", "B"], key="model_sets")
@@ -120,7 +141,8 @@ def render_modeling_page():
                 return
             preparation_ids.append(st.selectbox("مرجع تقسیم فاز ۷ — " + name, list(runs), key="model_reference_" + dataset_id + name,
                 format_func=lambda v, records=runs: records[v]["created_at"] + " · seed=" + str(records[v]["configuration"]["seed"]) + " · " + v[:8]))
-        models = st.multiselect("مدل‌های آموزشی", list(MODELS), default=list(MODELS), format_func=lambda v: MODEL_LABELS[v], key="model_names")
+        models = st.multiselect("مدل‌های آموزشی", list(ALL_MODELS), default=list(MODELS), format_func=lambda v: MODEL_LABELS[v], key="model_names")
+        st.caption("مدل‌های قبلی به‌صورت پیش‌فرض انتخاب شده‌اند؛ درخت و جنگل را برای مقایسهٔ پنج‌مدلی اضافه کنید. هر مدل درختی فقط چهار پیکربندی دارد؛ جنگل با ۱۰۰ درخت و seed=42 اجرا می‌شود. مقیاس‌بندی عددی برای درخت‌ها غیرفعال است.")
         st.caption("برای A و B، تخصیص افراد و گروه‌ها باید کاملاً یکسان باشد. معیارهای آزمون فقط برای گزارش مقایسه استفاده می‌شوند؛ برندهٔ خودکار انتخاب نمی‌شود.")
         if st.button("آموزش و ارزیابی مدل‌ها", key="model_train", disabled=not models):
             with st.spinner("آموزش و اعتبارسنجی گروهی در حال اجراست…"):
