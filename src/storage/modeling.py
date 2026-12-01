@@ -11,7 +11,7 @@ import pandas as pd
 from pandas.testing import assert_frame_equal, assert_series_equal
 import sklearn
 
-from src.data.modeling import MODELS, ModelingError, comparison_notes, train_models, validate_assignments
+from src.data.modeling import MODELS, TREE_MODELS, ModelingError, comparison_notes, train_models, validate_assignments
 from src.data.nhanes_loader import utc_now
 from src.data.profiling import scalar
 from .files import StorageError, atomic_bytes, csv_bytes, digest_bytes, json_text, validate_id
@@ -83,6 +83,12 @@ class ModelRunService:
         shared = None
         for preparation_id in preparation_ids:
             X, y, assignments, reference = self.inputs(dataset_id, preparation_id)
+            if source_record["is_builtin"] and any(model in TREE_MODELS for model in models):
+                config = reference["phase7_configuration"]
+                train, test = validate_assignments(assignments)
+                if (reference["seed"] != 42 or config["test_size"] != .2 or len(train) != 4653 or len(test) != 1204
+                        or assignments.group_id.iloc[train].nunique() != 24 or assignments.group_id.iloc[test].nunique() != 6):
+                    raise ModelingError("فاز ۹ NHANES به تخصیص موجود فاز ۷ با seed=42، سهم آزمون ۲۰٪ و ۴۶۵۳/۱۲۰۴ نفر نیاز دارد؛ تقسیم جدید ایجاد نشد.")
             name = reference["feature_set"]
             if name in reports:
                 raise ModelingError("برای هر مجموعه فقط یک نسخهٔ فاز ۷ انتخاب کنید.")
@@ -91,7 +97,7 @@ class ModelRunService:
                     assert_frame_equal(shared, assignments, check_dtype=False, check_exact=True)
                 except AssertionError as exc:
                     raise ModelingError("مقایسهٔ A و B مسدود شد؛ تخصیص افراد یا گروه‌های فاز ۷ یکسان نیست.") from exc
-            result = train_models(X, y, assignments, feature_set=name, models=models)
+            result = train_models(X, y, assignments, feature_set=name, models=models, seed=reference["seed"])
             shared = assignments
             reports[name] = result.report
             references.append(reference)
@@ -105,7 +111,7 @@ class ModelRunService:
                   "references": references, "feature_sets": reports,
                   "metrics": [{key: scalar(value) for key, value in row.items()} for row in metrics.to_dict(orient="records")],
                   "comparison": comparison_notes(metrics), "shared_assignments_verified": True,
-                  "model_selection": "No automatic winner from test scores; Ridge alpha from train GroupKFold only"}
+                  "model_selection": "No automatic winner from test scores; all tuned parameters from train GroupKFold only"}
         # Round-trip fitted pipelines before publishing the immutable bundle.
         artifact = pickle.dumps(fitted, protocol=pickle.HIGHEST_PROTOCOL)
         restored = pickle.loads(artifact)
