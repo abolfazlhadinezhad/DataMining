@@ -1,9 +1,14 @@
 # Blood Pressure Data Mining
 
+Phase 8 trains mean-baseline, Linear Regression and Ridge models on the saved
+Phase 7 assignments, with training-only grouped Ridge cross-validation.
+See the [Phase 8 guide](docs/phase8_guide.md) and
+[Persian results report](docs/phase8_report_fa.md). Phase 9 is not started.
+
 Phase 7 adds a reproducible group train/test split and training-only sklearn
 preprocessing for the approved Phase 6 A/B datasets. See the
 [Phase 7 guide](docs/phase7_guide.md) and
-[Persian verification report](docs/phase7_report_fa.md). Phase 8 is not started.
+[Persian verification report](docs/phase7_report_fa.md).
 
 Phase 6 now provides the prespecified NHANES feature sets A and B, a Persian
 feature engineering page, leakage checks, and reproducible CSV bundles.
